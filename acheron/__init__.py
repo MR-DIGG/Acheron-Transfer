@@ -7,4 +7,4 @@ Package layout:
 Run from source with ``python -m acheron``.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"

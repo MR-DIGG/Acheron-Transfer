@@ -23,6 +23,7 @@ from acheron import __version__
 from acheron.app.packager import build_share_package, find_app_exe
 from acheron.core.config import Config
 from acheron.core.engine import LinkEngine
+from acheron.core.transfer import FileSpec, specs_from_folder
 from acheron.core.identity import Identity
 
 BASE = os.path.dirname(os.path.abspath(__file__))            # acheron/app
@@ -81,6 +82,8 @@ class DialogBroker:
                 return list(filedialog.askopenfilenames(title="Select files to send"))
             if kind == "folder":
                 return filedialog.askdirectory(title="Choose download folder") or ""
+            if kind == "send_folder":
+                return filedialog.askdirectory(title="Select a folder to send") or ""
         finally:
             root.destroy()
         return None
@@ -135,15 +138,60 @@ class Api:
             out.append({"path": pth, "name": os.path.basename(pth), "size": size})
         return {"paths": out}
 
+    def browse_folder(self, *_):
+        """Pick a folder to send: every file inside it (subfolders too) is listed."""
+        folder = self.broker.request("send_folder") or ""
+        if not folder:
+            return {"paths": [], "folder": ""}
+        out = [{"path": s.path, "name": s.name, "size": s.size, "rel": s.rel}
+               for s in specs_from_folder(folder)]
+        return {"paths": out, "folder": os.path.basename(folder.rstrip("\\/"))}
+
     def send_files(self, paths=None):
-        # Accept plain path strings or {path, name, size} objects from the UI.
+        # Accept plain path strings or {path, name, size, rel} objects from the UI.
         norm = []
         for pth in (paths or []):
             if isinstance(pth, dict):
-                pth = pth.get("path", "")
-            if pth:
+                path = str(pth.get("path", "") or "")
+                if not path:
+                    continue
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    return {"ok": False, "error": f"cannot read {path}"}
+                norm.append(FileSpec(path=path, name=os.path.basename(path), size=size,
+                                     rel=str(pth.get("rel") or "")))
+            elif pth:
                 norm.append(str(pth))
         return self.engine.send_files(norm)
+
+    def transfer_control(self, action="", arg=None):
+        """pause | resume | cancel | skip (arg = file index) | order (arg = list of indexes)."""
+        if action == "skip":
+            return self.engine.control("skip", idx=arg)
+        if action == "order":
+            return self.engine.control("order", order=list(arg or []))
+        return self.engine.control(str(action))
+
+    def finish_unfinished(self, *_):
+        return self.engine.finish_unfinished()
+
+    def forget_unfinished(self, *_):
+        return self.engine.forget_unfinished()
+
+    def set_download_dir(self, path=""):
+        """Typed straight into the Receive tab. Creates the folder if needed."""
+        path = os.path.expandvars(os.path.expanduser(str(path or "").strip().strip('"')))
+        if not path:
+            return {"ok": False, "error": "type a folder"}
+        if not os.path.isabs(path):
+            return {"ok": False, "error": "use a full folder path, like C:\\Users\\you\\Downloads"}
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as exc:
+            return {"ok": False, "error": f"can't use that folder: {exc.strerror or exc}"}
+        self.config.update({"download_dir": path})
+        return {"ok": True, "path": self.config["download_dir"]}
 
     def respond_incoming(self, transfer_id=None, accept=False):
         return self.engine.respond_incoming(bool(accept))

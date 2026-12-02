@@ -30,7 +30,7 @@
 
       <div class="shores" id="statusBox">
         <div class="shore">
-          <div class="who">This shore</div>
+          <div class="who">You</div>
           <div class="id" id="selfId">You</div>
         </div>
         <div class="river">
@@ -40,13 +40,13 @@
           <span class="state"><span class="status-dot idle" id="statusDot"></span><span id="statusLabel">Not connected</span></span>
         </div>
         <div class="shore far">
-          <div class="who">Far shore</div>
+          <div class="who">Peer</div>
           <div class="id" id="farId">nobody yet</div>
         </div>
       </div>
 
       <div class="disc-slot">
-        <button class="btn" id="disconnectBtn" type="button" style="display:none;">Disconnect</button>
+        <button class="btn conn-btn" id="disconnectBtn" type="button" style="display:none;" title="Click to disconnect"><span class="on"><span class="status-dot" id="connDot"></span><span id="connOn">Connected</span></span><span class="off" id="connOff">Disconnect</span></button>
       </div>
     </div>
 
@@ -116,75 +116,94 @@
 
     <!-- ================= SEND ================= -->
     <section class="view" id="view-send">
-      <p class="lead">Pick files and send them to the connected computer.</p>
+      <p class="lead">Every file is a soul. The ferryman carries them across one at a time.</p>
 
       <div class="cols"><div class="col-main">
-        <div id="sendProgressPanel" style="display:none;">
-          <div class="crossing">
-            <div class="crossing-head"><span class="h" id="sendHead">Sending…</span><span class="pct" id="sendProgressPct">0%</span></div>
-            <div class="slot"><canvas id="sendFerry" aria-label="The ferryman carries your files across the river"></canvas></div>
-            <div class="shore-names"><span>You</span><span id="sendFarName">Far shore</span></div>
-            <div class="scale"><span class="label">Chart scale</span><span class="ruler" id="sendRuler"></span><span id="sendRulerText"></span><span class="zoom" id="sendZoom"></span></div>
-            <div class="bar"><i id="sendBar"></i></div>
-            <div class="stats" id="sendStats">
-              <div><b id="sendMoved">—</b><span>Moved</span></div>
-              <div><b id="sendSpeed">—</b><span>Speed</span></div>
-              <div><b id="sendEta">—</b><span>Time left</span></div>
+        <div id="sendUnfinished" style="display:none;">
+          <div class="letter warn">
+            <div class="from"><span class="stamp">Unfinished</span>&nbsp; <span id="ufFrom">A crossing that never finished</span></div>
+            <div class="h" id="ufHead">The last crossing didn't finish</div>
+            <p id="ufText"></p>
+            <div class="row end">
+              <button class="btn" id="ufForgetBtn" type="button">Forget it</button>
+              <button class="btn" id="ufAgainBtn" type="button">Send all again</button>
+              <button class="btn btn-primary btn-big" id="ufFinishBtn" type="button">Finish the crossing →</button>
             </div>
           </div>
         </div>
 
+        <div id="sendCrossing" style="display:none;"></div>
+
         <div class="cargo emptyc" id="cargoEmpty">
-          <canvas class="crate" id="crate" width="16" height="12" aria-hidden="true"></canvas>
-          <div class="h">The hold is empty</div>
-          <button class="btn btn-primary btn-big" id="browseBtn" type="button">Choose Files…</button>
-        </div>
-        <div class="cargo" id="cargoFull" style="display:none;">
-          <div class="row spread">
-            <span class="h">Cargo</span>
-            <button class="btn btn-small" id="browseMoreBtn" type="button">Choose more…</button>
+          <canvas class="soulpic" id="shoreSoul" width="6" height="12" aria-hidden="true"></canvas>
+          <div class="h">No souls on the shore yet</div>
+          <div class="row" style="justify-content:center">
+            <button class="btn btn-primary btn-big" id="browseBtn" type="button">Choose files…</button>
+            <button class="btn btn-big" id="browseFolderBtn" type="button">Choose a folder…</button>
           </div>
-          <div class="file-list" id="fileList"></div>
-          <div class="total" id="fileTotal" style="display:none;"></div>
+          <div class="muted small">Pick a folder and every file inside it (subfolders too) becomes its own soul.</div>
+        </div>
+        <div class="manifest" id="cargoFull" style="display:none;">
+          <div class="manifest-top">
+            <span class="h">Souls waiting to cross</span>
+            <span class="row"><button class="btn btn-small" id="browseMoreBtn" type="button">+ Add souls…</button><button class="btn btn-small" id="browseMoreFolderBtn" type="button">+ Folder…</button></span>
+          </div>
+          <div id="fileList"></div>
+          <div class="total" id="fileTotal"></div>
           <div class="row end">
-            <button class="btn" id="clearFilesBtn" type="button" style="display:none;">Clear</button>
-            <button class="btn btn-primary btn-big" id="sendFilesBtn" type="button" style="display:none;">Send across →</button>
+            <button class="btn" id="clearFilesBtn" type="button">Clear</button>
+            <button class="btn btn-primary btn-big" id="sendFilesBtn" type="button">Send across →</button>
           </div>
         </div>
       </div><div class="col-side">
+        <div class="facts"><div class="h">The controls</div>
+          <dl>
+            <dt>❚❚ Pause</dt><dd>Stops both ends where they are. The ferryman rests his pole. Resume carries on from the same byte.</dd>
+            <dt>Turn back (one soul)</dt><dd>Drops just that file and moves to the next. Hover any soul not yet across to see Turn back. Drag a waiting soul up or down to change the order.</dd>
+            <dt>Cancel all</dt><dd>Asks first. Souls still waiting are turned back. Souls already delivered stay delivered.</dd>
+            <dt>+ Add souls</dt><dd>Add more files at any time, even mid-crossing. Pick a whole folder with “+ Folder…” and every file inside it is counted and joins the line as its own soul. They join the back of the line and you can drag them forward.</dd>
+            <dt>If the app closes or the link drops</dt><dd>Next time you connect, you're offered to finish. Delivered souls are skipped, and the half-carried one picks up where it stopped.</dd>
+          </dl>
+        </div>
         <div class="facts"><div class="h">Crossing to</div>
           <div class="ledger">
-            <div class="lrow"><span class="k">Far shore</span><span class="dots"></span><span class="v" id="sideFar">—</span></div>
+            <div class="lrow"><span class="k">Peer</span><span class="dots"></span><span class="v" id="sideFar">—</span></div>
             <div class="lrow"><span class="k">Encryption</span><span class="dots"></span><span class="v" id="sideCipher">—</span></div>
             <div class="lrow"><span class="k">Integrity check</span><span class="dots"></span><span class="v" id="sideVerify">—</span></div>
             <div class="lrow"><span class="k">Speed limit</span><span class="dots"></span><span class="v" id="sideLimit">—</span></div>
           </div>
-          <p>These come from Settings. The other person chooses where the files land.</p>
         </div>
         <div class="facts"><div class="h">Reading the river</div>
-          <p>The ferry's place on the river is how much has been sent. Bigger or slower transfers get a wider river drawn from further away, so the ferryman looks smaller but keeps poling at his usual pace.</p>
+          <p>One trip per soul. Each soul waiting on the shore sets its basket in the boat when its turn comes. The moment that basket is set down on the far shore, the next file is already moving, so the ferryman rushes back for it. He then poles faster the further behind he is, and has caught up by about halfway. The dotted line under the water is the whole batch, with a tick between souls.</p>
         </div>
       </div></div>
     </section>
 
     <!-- ================= RECEIVE ================= -->
     <section class="view" id="view-receive">
-      <p class="lead">When the other person sends files, they show up here.</p>
+      <p class="lead">When the other person sends souls, they arrive here.</p>
 
       <div class="cols"><div class="col-main" id="receiveContent">
+        <div class="dest" id="dest">
+          <label class="label" for="destIn">Saving to</label>
+          <input id="destIn" class="dest-in" spellcheck="false" autocomplete="off" title="Type a folder and press Enter" />
+          <button class="btn btn-small" type="button" id="destBrowse">Browse…</button>
+          <button class="btn btn-small btn-primary" type="button" id="destSave" style="display:none;">Save</button>
+        </div>
+
         <div class="calm" id="rNone">
           <div class="calm-box"><canvas id="calmFerry" aria-hidden="true"></canvas></div>
-          <div>No incoming transfers.</div>
-          <div class="muted small">The ferry is on the other shore.</div>
+          <div>No souls on their way.</div>
+          <div class="muted small">The ferry waits on the far shore.</div>
         </div>
 
         <div id="rReq" style="display:none;">
-          <div class="letter">
+          <div class="letter" id="reqLetter">
             <div class="wax" aria-hidden="true">A</div>
             <div class="from" id="reqFrom">From the far shore</div>
-            <div class="h">The other person wants to send you files</div>
-            <div class="file-list" id="reqFiles"></div>
-            <div class="total"><span>Total</span><span class="mono" id="reqTotal">—</span></div>
+            <div class="h" id="reqHead">The other person wants to send you souls</div>
+            <p id="reqResumeText" style="display:none;"></p>
+            <div id="reqFiles"></div>
             <div class="row end">
               <button class="btn btn-danger" id="declineIncomingBtn" type="button">Decline</button>
               <button class="btn btn-primary btn-big" id="acceptIncomingBtn" type="button">Accept</button>
@@ -192,50 +211,37 @@
           </div>
         </div>
 
-        <div id="rRecv" style="display:none;">
-          <div class="crossing">
-            <div class="crossing-head"><span class="h" id="recvHead">Receiving…</span><span class="pct" id="recvPct">0%</span></div>
-            <div class="slot"><canvas id="recvFerry" aria-label="The ferryman brings the files across the river"></canvas></div>
-            <div class="shore-names"><span id="recvFarName">Far shore</span><span>You</span></div>
-            <div class="scale"><span class="label">Chart scale</span><span class="ruler" id="recvRuler"></span><span id="recvRulerText"></span><span class="zoom" id="recvZoom"></span></div>
-            <div class="bar"><i id="recvBar"></i></div>
-            <div class="stats">
-              <div><b id="recvMoved">—</b><span>Moved</span></div>
-              <div><b id="recvSpeed">—</b><span>Speed</span></div>
-              <div><b id="recvEta">—</b><span>Time left</span></div>
-            </div>
-          </div>
-        </div>
-
-        <div id="rDone" style="display:none;">
-          <div class="landed">
-            <span class="anchor" aria-hidden="true">⚓</span>
-            <div><div class="h">Landed safely. Files saved to:</div><div class="path" id="rDonePath"></div></div>
-          </div>
-        </div>
+        <div id="recvCrossing" style="display:none;"></div>
       </div><div class="col-side">
+        <div class="facts"><div class="h">Your controls when receiving</div>
+          <dl>
+            <dt>❚❚ Pause</dt><dd>Pauses the sender too. Pausing on either side pauses both.</dd>
+            <dt>Turn back (one soul)</dt><dd>Refuse one file. Hover a soul not yet across to see Turn back. Drag a waiting soul up or down to change the order.</dd>
+            <dt>Cancel all</dt><dd>Souls already received stay in your folder. Nothing half-received is left lying around as a broken file.</dd>
+            <dt>Half-received files</dt><dd>Kept as a hidden <span class="mono">.alpart</span> piece so a resume carries on instead of starting over. Deleted once the soul lands or the crossing is forgotten.</dd>
+          </dl>
+        </div>
         <div class="facts"><div class="h">Arrivals</div>
           <div class="ledger">
-            <div class="lrow"><span class="k">Saved to</span><span class="dots"></span><span class="v" id="sideSaveDir">—</span></div>
             <div class="lrow"><span class="k">Ask before accepting</span><span class="dots"></span><span class="v" id="sideAsk">—</span></div>
             <div class="lrow"><span class="k">Auto-accept known peers</span><span class="dots"></span><span class="v" id="sideAuto">—</span></div>
             <div class="lrow"><span class="k">Integrity check</span><span class="dots"></span><span class="v" id="sideVerify2">—</span></div>
           </div>
-          <p>Change these in Settings.</p>
+          <p>Received souls are saved to the folder at the top of this tab. Click it to type a new one, or Browse. It's the same setting as Download folder in Settings.</p>
         </div>
       </div></div>
     </section>
 
-    <!-- ================= HISTORY (ledger) ================= -->
+    <!-- ================= HISTORY (soul ledger) ================= -->
     <section class="view" id="view-history">
-      <p class="lead">Past transfers in this session.</p>
+      <p class="lead">Every crossing this session, and the fate of each soul.</p>
       <div class="cols"><div class="col-main">
         <div id="historyLedger">
-          <div class="ledger-title">Ledger · this session</div>
+          <div class="ledger-title">Soul Ledger · this session</div>
           <div class="tablewrap">
             <table class="ledger-table" id="historyTable">
               <thead>
-                <tr><th>Time</th><th>Direction</th><th>Files</th><th class="r">Size</th><th>Status</th></tr>
+                <tr><th>Time</th><th>Crossing</th><th>Souls</th><th class="r">Size</th><th>Fate</th></tr>
               </thead>
               <tbody id="historyTbody"></tbody>
             </table>
@@ -243,18 +249,18 @@
           <div class="ledger-foot" id="historyFoot"></div>
         </div>
         <div class="calm" id="historyEmpty">
-          <div>No transfers yet.</div>
-          <div class="muted small">Each crossing is written in the ledger here.</div>
+          <div>No crossings yet.</div>
+          <div class="muted small">Each crossing, and the fate of every soul, is written in the Soul Ledger here.</div>
         </div>
       </div><div class="col-side">
         <div class="facts"><div class="h">This session</div>
           <div class="tally">
-            <div><b id="tSent">0</b><span>Sent</span></div>
-            <div><b id="tRecv">0</b><span>Received</span></div>
-            <div><b id="tLanded">0 B</b><span>Landed</span></div>
-            <div><b id="tNot">0</b><span>Not landed</span></div>
+            <div><b id="tSouls">0</b><span>Souls delivered</span></div>
+            <div><b id="tTurned">0</b><span>Turned back</span></div>
+            <div><b id="tCross">0</b><span>Crossings</span></div>
+            <div><b id="tLanded">0 B</b><span>Delivered</span></div>
           </div>
-          <p>History clears when you close the app.</p>
+          <p>The ledger clears when you close the app, but an unfinished crossing is remembered so it can be finished.</p>
         </div>
       </div></div>
     </section>

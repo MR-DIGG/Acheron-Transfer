@@ -16,6 +16,7 @@ half-duplex — one at a time — which keeps the protocol simple and robust.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import socket
 import struct
@@ -30,6 +31,7 @@ from . import transport
 from .connection_code import ConnectionCode
 from .config import Config
 from .crypto import Session
+from .journal import Journal
 
 # Idle keepalive interval. NAT routers silently drop idle TCP mappings (often
 # after 60-300s); a periodic encrypted ping keeps the tunnel alive and lets us
@@ -45,6 +47,13 @@ class _Events:
 
     def emit(self, etype: str, data: dict):
         with self.lock:
+            # Progress updates replace the previous unread one of the same
+            # direction, so a busy crossing never floods the log.
+            if etype == "transfer_progress" and self.items:
+                last = self.items[-1]
+                if last["type"] == etype and last["data"].get("direction") == data.get("direction") \
+                        and last["data"].get("status") == data.get("status"):
+                    self.items.pop()
             self.seq += 1
             self.items.append({"id": self.seq, "type": etype, "data": data})
             # keep the log bounded
@@ -86,6 +95,9 @@ class LinkEngine:
         self._incoming_event = threading.Event()
 
         self.history: List[dict] = []
+        self.journal = Journal(config.path.parent / "crossings.json")
+        self._ctl = None            # (direction, T.Controls) of the running crossing
+        self.transfer: dict = {}    # latest progress snapshot per direction
 
     # -- state snapshot -------------------------------------------------------
     def state(self) -> dict:
@@ -96,6 +108,8 @@ class LinkEngine:
             "public_ip": self.public_ip, "port": self.port,
             "settings": self.config.values, "history": self.history[-100:],
             "device_name": self.device_name,
+            "unfinished": self.unfinished(),
+            "transfer": self.transfer,
         }
 
     def _set_status(self, s: str):
@@ -188,6 +202,9 @@ class LinkEngine:
                      "name": "peer"}
         self.cipher = session.cipher_name
         self._set_status("connected")
+        uf = self.unfinished()
+        if uf:
+            self.events.emit("unfinished", uf)
         self._running = True
         self._worker = threading.Thread(target=self._run_worker, daemon=True)
         self._worker.start()
@@ -204,8 +221,15 @@ class LinkEngine:
                 cmd = None
             if cmd is not None:
                 if cmd[0] == "send":
-                    self._do_send(cmd[1], cmd[2])
+                    self._do_send(cmd[1], cmd[2], cmd[3] if len(cmd) > 3 else None)
                     last_keepalive = time.time()
+                elif cmd[0] == "control":
+                    try:
+                        sock.settimeout(None)
+                        p.send_control(sock, self._session, cmd[1])
+                    except (ConnectionError, OSError):
+                        self._on_disconnect()
+                        return
                 continue
             # 2) idle keepalive so NAT mappings stay warm
             now = time.time()
@@ -237,44 +261,56 @@ class LinkEngine:
                     continue
                 if msg.get("op") == "manifest" and isinstance(msg.get("files"), list):
                     self._handle_incoming(msg)
+                elif msg.get("op") == "forget" and msg.get("transfer_id"):
+                    # the sender gave up on an unfinished crossing: drop our kept pieces
+                    self.journal.forget_recv(str(msg["transfer_id"]))
 
-    def _do_send(self, paths: List[str], transfer_id: str):
+    def _progress(self, snap: dict):
+        self.transfer[snap.get("direction", "send")] = snap
+        self.events.emit("transfer_progress", snap)
+
+    def _do_send(self, paths, transfer_id: str, already_done=None):
         cfg = self.config
         try:
             specs, manifest = T.build_manifest(paths, transfer_id)
         except OSError as exc:
-            self.events.emit("transfer_progress", {
-                "transfer_id": transfer_id, "direction": "send",
-                "status": "error", "error": f"cannot read file: {exc}"})
+            self._progress({"transfer_id": transfer_id, "direction": "send",
+                            "status": "error", "error": f"cannot read file: {exc}"})
             return
         self._set_status("transferring")
-        self.events.emit("transfer_progress", {
-            "transfer_id": manifest["transfer_id"], "direction": "send",
-            "status": "pending", "percent": 0, "files": manifest["files"],
-            "total_bytes": manifest["total"], "moved_bytes": 0})
         self._sock.settimeout(None)
         # Clamp so a bad setting can never exceed the protocol frame cap.
         chunk_size = min(max(int(cfg["chunk_size_kb"]), 4), 4096) * 1024
+        ctl = T.Controls()
+        self._ctl = ("send", ctl)
         try:
             ts = T.send_files(
                 self._sock, self._session, specs, manifest,
                 chunk_size=chunk_size,
                 bandwidth_mbps=float(cfg["bandwidth_limit_mbps"]),
-                progress=lambda s: self.events.emit("transfer_progress", s))
+                progress=self._progress, controls=ctl,
+                already_done=already_done,
+                journal=lambda k, d: self.journal.send_event("", k, d))
         except (ConnectionError, OSError, p.ProtocolError) as exc:
-            self.events.emit("transfer_progress", {"status": "error",
-                             "error": str(exc), "direction": "send"})
+            self._ctl = None
+            last = dict(self.transfer.get("send") or {}, status="error", error=str(exc), direction="send")
+            self._progress(last)
+            self._record_history_snap(last, "send")
             self._on_disconnect()
             return
+        self._ctl = None
         self._record_history(ts, "send")
         self._set_status("connected")
 
     def _handle_incoming(self, manifest: dict):
         cfg = self.config
         auto = bool(cfg["auto_accept_paired"]) or not bool(cfg["require_confirmation"])
+        resume = bool(manifest.get("resume"))
         self.events.emit("incoming_request", {
             "transfer_id": manifest["transfer_id"], "files": manifest["files"],
-            "total": manifest["total"], "peer": self.peer, "auto": auto})
+            "total": manifest.get("total", 0), "peer": self.peer, "auto": auto,
+            "resume": resume, "delivered": manifest.get("delivered") or [],
+            "partials": {str(k): os.path.getsize(v) for k, v in self.journal.partials(str(manifest["transfer_id"])).items()}})
         if auto:
             decision = True
         else:
@@ -285,17 +321,26 @@ class LinkEngine:
         if decision:
             self._set_status("transferring")
         self._sock.settimeout(None)
+        tid = str(manifest["transfer_id"])
+        ctl = T.Controls()
+        self._ctl = ("recv", ctl)
         try:
             ts = T.recv_files(
                 self._sock, self._session, manifest,
                 save_dir=cfg["download_dir"], accept=decision,
                 verify=bool(cfg["verify_integrity"]),
-                progress=lambda s: self.events.emit("transfer_progress", s))
+                progress=self._progress, controls=ctl,
+                partials=self.journal.partials(tid) if resume else None,
+                journal=lambda k, d: self.journal.recv_event("", k, d))
         except (ConnectionError, OSError, p.ProtocolError) as exc:
-            self.events.emit("transfer_progress", {"status": "error",
-                             "error": str(exc), "direction": "recv"})
+            self._ctl = None
+            last = dict(self.transfer.get("recv") or {}, status="error", error=str(exc), direction="recv")
+            self._progress(last)
+            if decision:
+                self._record_history_snap(last, "recv")
             self._on_disconnect()
             return
+        self._ctl = None
         if decision:
             self._record_history(ts, "recv")
         self._set_status("connected")
@@ -305,22 +350,94 @@ class LinkEngine:
         self._incoming_event.set()
         return {"ok": True}
 
-    def send_files(self, paths: List[str]) -> dict:
+    def send_files(self, paths) -> dict:
+        """paths: file paths or FileSpec objects. While a crossing is already
+        going out, the files join the back of its line instead."""
         if self.status not in ("connected", "transferring"):
             return {"ok": False, "error": "not connected"}
         if not paths:
             return {"ok": False, "error": "no files selected"}
+        if self._ctl and self._ctl[0] == "send":
+            try:
+                specs = [x if isinstance(x, T.FileSpec) else T.spec_from_path(x) for x in paths]
+            except OSError as exc:
+                return {"ok": False, "error": f"cannot read file: {exc}"}
+            self._ctl[1].put("add", specs=specs)
+            return {"ok": True, "added": len(specs)}
         tid = T.new_transfer_id()
         self._cmd_q.put(("send", paths, tid))
         return {"ok": True, "transfer_id": tid}
 
+    def control(self, action: str, **kw) -> dict:
+        """pause | resume | cancel | skip (idx) | order (order) for the running crossing."""
+        if action not in ("pause", "resume", "cancel", "skip", "order"):
+            return {"ok": False, "error": "unknown action"}
+        if not self._ctl:
+            return {"ok": False, "error": "nothing is crossing"}
+        self._ctl[1].put(action, **kw)
+        return {"ok": True}
+
+    def unfinished(self):
+        """Summary of the newest outgoing crossing that never finished, or None."""
+        c = self.journal.unfinished_send()
+        if not c:
+            return None
+        done = set(c.get("done", []))
+        files = []
+        for i, f in enumerate(c.get("files", [])):
+            files.append({"name": f.get("name", ""), "size": f.get("size", 0), "rel": f.get("rel", ""),
+                          "path": f.get("path", ""),
+                          "delivered": i in done, "missing": i not in done and not os.path.isfile(f.get("path", ""))})
+        return {"transfer_id": c["transfer_id"], "time": c.get("time", 0), "files": files}
+
+    def finish_unfinished(self) -> dict:
+        c = self.journal.unfinished_send()
+        if not c:
+            return {"ok": False, "error": "nothing to finish"}
+        if self.status != "connected" or self._ctl:
+            return {"ok": False, "error": "connect first, and wait for the current crossing to end"}
+        done = set(c.get("done", []))
+        specs = []
+        for i, f in enumerate(c["files"]):
+            size = f.get("size", 0)
+            if i not in done:
+                try:
+                    size = os.path.getsize(f["path"])
+                except OSError:
+                    done.add(i)          # the file is gone: nothing left to send for it
+            specs.append(T.FileSpec(path=f["path"], name=f["name"], size=size, rel=f.get("rel", "")))
+        self._cmd_q.put(("send", specs, c["transfer_id"], sorted(done)))
+        return {"ok": True}
+
+    def forget_unfinished(self) -> dict:
+        c = self.journal.unfinished_send()
+        if not c:
+            return {"ok": True}
+        self.journal.forget_send(c["transfer_id"])
+        if self.status == "connected":
+            self._cmd_q.put(("control", {"op": "forget", "transfer_id": c["transfer_id"]}))
+        return {"ok": True}
+
     def _record_history(self, ts: T.TransferState, direction: str):
+        self._record_history_snap(T.snapshot(ts), direction)
+
+    def _record_history_snap(self, snap: dict, direction: str):
+        files = snap.get("files") or []
+        delivered = [f for f in files if f.get("status") == "done"]
+        turned = [f for f in files if f.get("status") == "turned"]
+        status = snap.get("status", "error")
+        if status == "complete" and turned:
+            status = "partial"
+        if status == "error":
+            status = "unfinished"
         entry = {
             "time": time.time(), "direction": direction,
             "peer": self.peer.get("fingerprint", ""),
-            "files": [f["name"] for f in ts.files],
-            "file_count": len(ts.files), "size": ts.total_bytes,
-            "status": ts.status, "integrity": ts.status == "complete",
+            "files": [f.get("name", "") for f in files],
+            "file_count": len(files), "delivered": len(delivered), "turned": len(turned),
+            "size": sum(f.get("size", 0) for f in delivered),
+            "status": status, "resumed": bool(snap.get("resumed")),
+            "integrity": status == "complete",
         }
         self.history.append(entry)
         self.events.emit("history_update", entry)
