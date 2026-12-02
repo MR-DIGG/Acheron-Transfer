@@ -11,6 +11,7 @@ End-to-end encrypted. No account, no cloud, no size limits.
 [![Latest release](https://img.shields.io/github/v/release/MR-DIGG/Acheron-Transfer?label=download&color=6b4f2a)](https://github.com/MR-DIGG/Acheron-Transfer/releases/latest)
 ![Windows](https://img.shields.io/badge/platform-Windows-3d2b1f)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3d2b1f)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3d2b1f)](LICENSE)
 
 <img src="docs/images/ferryman.gif" width="660" alt="The ferryman carrying a file across the river while it transfers">
 
@@ -120,4 +121,4 @@ Acheron Transfer was called *AetherLink* in early versions. Some internal names 
 
 ## License
 
-© 2026 MR-DIGG. All rights reserved.
+[MIT](LICENSE) © 2026 MR-DIGG. The bundled fonts keep their own license (SIL OFL 1.1, see above).
