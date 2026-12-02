@@ -1,77 +1,124 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="Acheron Transfer icon">
+
 # Acheron Transfer
 
-*(formerly AetherLink)*
+**Send files straight from one PC to another, anywhere in the world.**<br>
+End-to-end encrypted. No account, no cloud, no size limits.
 
-## Getting the app
+[![Build](https://github.com/MR-DIGG/Acheron-Transfer/actions/workflows/build.yml/badge.svg)](https://github.com/MR-DIGG/Acheron-Transfer/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/MR-DIGG/Acheron-Transfer?label=download&color=6b4f2a)](https://github.com/MR-DIGG/Acheron-Transfer/releases/latest)
+![Windows](https://img.shields.io/badge/platform-Windows-3d2b1f)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3d2b1f)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3d2b1f)](LICENSE)
 
-Every change to `main` is built automatically on GitHub (see `.github/workflows/build.yml`):
-the build makes a single `AcheronTransfer.exe` with the interface and icons bundled inside,
-starts it to check it works (`scripts/smoke_test.ps1`), and publishes it on the
-[Releases](../../releases/latest) page together with `AcheronTransfer-Share.zip`.
+<img src="docs/images/ferryman.gif" width="660" alt="The ferryman carrying a file across the river while it transfers">
 
+</div>
 
-Simple, secure file transfer between two Windows PCs, anywhere in the world. Files travel directly from one computer to the other over an end-to-end encrypted connection — no account, no cloud service, no upload limits.
+## Why Acheron Transfer
 
-## Building it yourself (optional)
+- **Direct.** Files go from your PC to theirs over one encrypted connection. Nothing is uploaded to a server, so there is no size limit and no waiting for an upload before the download can start.
+- **Private.** Every session is protected with modern encryption (X25519 key exchange, ChaCha20-Poly1305 or AES-256-GCM). Only the two of you can read what is sent.
+- **Checked.** Every file is fingerprinted on arrival, so a damaged or tampered file is caught instead of saved.
+- **No setup.** One small program, no installer, no account. Your router's port is opened automatically when it allows it.
+- **A ferryman, not a progress bar.** The transfer is shown as a pixel-art ferryman poling your files across the river. The river widens for bigger or slower transfers, so his place on it always tells the truth.
 
-1. Install Python 3.9+ from https://www.python.org/downloads/ (tick *"Add python.exe to PATH"*).
-2. Double-click **`build_all.bat`**. The first run takes a few minutes (it uses wheels in `offline_deps\` if present, otherwise downloads them).
-3. When it finishes, the new `dist\` folder contains:
-   - **`AcheronTransfer.exe`** — the app. Run this yourself.
-   - **`AcheronTransfer-Share.zip`** — send this to the other person. They unzip it anywhere and double-click the exe inside. Same program, no install.
+## Download
 
-Prefer running from source without building? Double-click **`run_station.bat`** instead.
+**[⬇ Download AcheronTransfer.exe](https://github.com/MR-DIGG/Acheron-Transfer/releases/latest/download/AcheronTransfer.exe)** (Windows 10 and 11)
 
-Windows will complain once about the unsigned exe: click *More info → Run anyway* on the SmartScreen prompt, and **Allow** on the firewall prompt (that one matters — hosting doesn't work if it's blocked).
+Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Acheron-Transfer/releases/latest) you'll also find `AcheronTransfer-Share.zip`, a ready-to-send copy with short instructions for the other person.
 
-## Using it
+> **First launch:** the app isn't code-signed yet, so Windows SmartScreen shows a warning once. Click **More info → Run anyway**. When the firewall asks, click **Allow**: hosting needs it.
 
-Both people run AetherLink. One hosts, the other joins — it doesn't matter who:
+## How to use it
 
-1. One person clicks **Connect → Host → Start Hosting**. A colored banner explains whether the code will work: green means the port opened automatically; yellow means swap roles or forward a port (instructions appear right there); red means your ISP blocks hosting entirely (CGNAT) and the banner explains the workarounds.
-2. That person sends their connection code to the other (chat, email — any channel you trust; the code contains the encryption secret).
-3. The other person clicks **Connect → Join**, pastes the code, and clicks Connect.
-4. Once connected, either side can send from the **Send** tab. Incoming files appear under **Receive** for accept/decline and land in your Downloads folder (changeable in Settings).
+1. **Both** people open Acheron Transfer. It opens in your web browser.
+2. **One person hosts:** *Connect → Host → Start Hosting*. A banner says whether the code will work. Green means you're good to go; if it's yellow or red it explains the fix, which is usually just to swap who hosts.
+3. The host **sends their connection code** to the other person over a channel you trust (it contains the encryption key).
+4. **The other person joins:** *Connect → Join*, paste the code, *Connect*.
+5. Now **either of you** can send files from the *Send* tab. Incoming files appear under *Receive* and land in your Downloads folder (you can change this in *Settings*).
 
-## What's in this folder
+<table>
+  <tr>
+    <td><img src="docs/images/screenshot-connect.png" alt="Connect screen: host or join"></td>
+    <td><img src="docs/images/screenshot-send.png" alt="Send screen with the ferryman mid-crossing"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Connect: one hosts, one joins</sub></td>
+    <td align="center"><sub>Send: the ferryman shows progress, speed and time left</sub></td>
+  </tr>
+</table>
 
-| File / folder | What it is |
-|---|---|
-| `build_all.bat` | Builds `dist\AcheronTransfer.exe` and `dist\AcheronTransfer-Share.zip` locally. |
-| `AcheronTransfer.spec` | Build recipe shared by `build_all.bat` and the GitHub build. |
-| `assets\` | App icon. |
-| `scripts\smoke_test.ps1` | Start-up check run on every build. |
-| `run_station.bat` | Runs the app straight from source (no exe build). |
-| `station\` | The app: a tiny local web server (`main.py`), the interface (`ui\`), and the share-zip builder (`packager.py`). |
-| `aetherlink\` | The core library: encryption, wire protocol, file transfer, connection codes, UPnP, settings. |
-| `requirements-build.txt` | Exact build tool versions. |
-| `requirements.txt` | The one runtime dependency (`cryptography`), for reference. |
+## How it works
 
-## Security, in short
+```
+  Your PC                                                   Their PC
+ ┌──────────────┐    one direct, end-to-end encrypted     ┌──────────────┐
+ │  Acheron     │ ───────────── connection ─────────────▶ │  Acheron     │
+ │  Transfer    │ ◀────────────────────────────────────── │  Transfer    │
+ └──────────────┘      (no server in the middle)          └──────────────┘
+```
 
-- Every session uses fresh X25519 keys mixed with the secret inside the connection code, deriving ChaCha20-Poly1305 (or AES-256-GCM) keys. A network eavesdropper sees only ciphertext, and past sessions stay unreadable even if a device is compromised later (forward secrecy).
-- Both sides must prove they know the connection code before any data flows, which blocks man-in-the-middle attacks.
-- Every received file is integrity-checked with a BLAKE2b-256 digest.
-- The connection code is the only secret: treat it like a password, and note it stops working when the host stops hosting.
-- Honest limits: the host's network must accept inbound connections (UPnP, a forwarded port, or a mesh VPN like Tailscale), and the exe is unsigned, so Windows warns once on first launch.
+- The **connection code** holds the host's address and a one-time secret. Both sides must prove they know that secret before any data flows, which stops anyone from sitting in the middle.
+- Each session makes fresh keys, so past transfers stay unreadable even if a PC is compromised later (forward secrecy).
+- Each file is checked with a BLAKE2b-256 digest when it arrives.
+- **Honest limits:** the host's network has to accept incoming connections (the app tries UPnP, or you can forward a port, or use a mesh VPN such as Tailscale). Some internet providers block this entirely (CGNAT); the app detects that and explains the workarounds.
 
-## Settings reference
+All options are described in [docs/settings.md](docs/settings.md).
 
-Settings persist in `%APPDATA%\AetherLink\settings.json` and are editable in the app.
+## For developers
 
-| Setting | Default | What it does |
-|---|---|---|
-| `download_dir` | your `Downloads` folder | Where received files are saved. |
-| `start_on_boot` | `false` | Launch AetherLink when Windows starts. |
-| `notifications` | `true` | Desktop notifications for incoming transfers. |
-| `upnp_enabled` | `true` | Ask the router to open the port automatically when hosting. |
-| `manual_port` | `47600` | The TCP port to listen on (forward this manually if UPnP fails). |
-| `advertise_ip` | *(blank = auto)* | Advanced: the IP embedded in your code — set a Tailscale IP to host through CGNAT. |
-| `auto_accept_paired` | `false` | Skip confirmation for known peers. |
-| `require_confirmation` | `true` | Ask before accepting incoming files. |
-| `cipher` | `chacha20-poly1305` | Session cipher (`chacha20-poly1305` or `aes-256-gcm`). |
-| `bandwidth_limit_mbps` | `0` (unlimited) | Cap outbound transfer speed. |
-| `verify_integrity` | `true` | Hash-check received files before finalizing. |
-| `chunk_size_kb` | `256` | Transfer chunk size. |
+Acheron Transfer is a small Python app. A local web server ([`acheron/app/server.py`](acheron/app/server.py)) serves the interface (plain HTML, CSS and JavaScript in [`acheron/app/ui`](acheron/app/ui)) and bridges it to the transfer engine in [`acheron/core`](acheron/core). The only dependency is [`cryptography`](https://cryptography.io).
 
-See `GUIDE.pdf` for a one-page overview of the files and workflow.
+**Run from source** (Python 3.9+):
+
+```bash
+pip install -e .
+python -m acheron          # or just: acheron-transfer
+```
+
+**Run the tests:**
+
+```bash
+pip install -e ".[test]"
+python -m pytest
+```
+
+The tests cover the handshake and encryption, connection codes, a real transfer between two copies of the engine, the local web server and the sharing zip.
+
+**Build the exe:** every push to `main` is tested, built into a single `AcheronTransfer.exe`, started once to check it works, and published on the Releases page automatically ([workflow](.github/workflows/build.yml)). To build on your own PC instead:
+
+```powershell
+powershell -File scripts\build.ps1     # → dist\AcheronTransfer.exe and dist\AcheronTransfer-Share.zip
+```
+
+### Project layout
+
+```
+acheron/
+├── core/          transfer engine: encryption, wire protocol, file transfer,
+│                  connection codes, UPnP, settings
+├── app/
+│   ├── server.py  local web server and bridge to the engine
+│   ├── packager.py  builds the sharing zip
+│   └── ui/        the interface (HTML, CSS, JS, the ferryman, bundled fonts)
+└── __main__.py    entry point (python -m acheron, and the exe)
+tests/             automated tests (pytest)
+scripts/           build.ps1 (local build), smoke_test.ps1 (start-up check)
+docs/              settings reference and images
+assets/            app icon
+AcheronTransfer.spec   PyInstaller recipe for the exe
+```
+
+## Credits
+
+Fonts bundled with the app, all under the [SIL Open Font License 1.1](https://openfontlicense.org): Cinzel by Natanael Gama, Spectral by Production Type, Courier Prime by Alan Dague-Greene.
+
+Acheron Transfer was called *AetherLink* in early versions. Some internal names (the settings folder, wire-protocol labels) keep that name on purpose so older copies stay compatible and your settings are kept.
+
+## License
+
+[MIT](LICENSE) © 2026 MR-DIGG. The bundled fonts keep their own license (SIL OFL 1.1, see above).

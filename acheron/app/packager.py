@@ -1,8 +1,8 @@
-"""Builds a ready-to-send AetherLink sharing package (zip).
+"""Builds a ready-to-send Acheron Transfer sharing package (zip).
 
 There is one app. To bring someone else online you send them the same program
-you are running: a zip containing AetherLink.exe plus a short README. When
-Station runs as a frozen exe the zip simply contains a copy of that exe; when
+you are running: a zip containing AcheronTransfer.exe plus a short README. When
+the app runs as a frozen exe the zip simply contains a copy of that exe; when
 running from source it falls back to bundling the source form (core package,
 UI, launcher, offline wheels).
 
@@ -25,12 +25,12 @@ _EXE_NAMES = ("AcheronTransfer.exe", "AetherLink.exe", "AetherLink-Station.exe")
 
 
 def _source_root() -> Path:
-    """Project root when running from source (…/AetherLink)."""
-    return Path(__file__).resolve().parent.parent
+    """Project root when running from source (the folder holding ``acheron/``)."""
+    return Path(__file__).resolve().parent.parent.parent
 
 
 def find_app_exe() -> Optional[Path]:
-    """Locate the built AetherLink exe for both frozen and source runs."""
+    """Locate the built AcheronTransfer exe for both frozen and source runs."""
     candidates = []
     if getattr(sys, "frozen", False):
         # The running program IS the app - share exactly this.
@@ -80,24 +80,18 @@ def build_share_package(config, identity=None, out_dir: str | None = None) -> st
         return str(zip_path)
 
     # Source fallback: bundle the runnable source form of the same app.
-    main_py = root / "station" / "main.py"
-    if not main_py.is_file():
+    pkg = root / "acheron"
+    if not (pkg / "__main__.py").is_file():
         raise FileNotFoundError(
             "No built AcheronTransfer.exe was found and the source files are not "
-            "available from this install. Run build_all.bat in the project "
-            "folder, then export again.")
+            "available from this install. Build the exe (scripts/build.ps1), "
+            "then export again.")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("README.txt", _READ_ME_SOURCE)
-        for p in (root / "aetherlink").glob("*.py"):
-            z.write(p, f"aetherlink/{p.name}")
-        z.write(main_py, "station/main.py")
-        z.write(root / "station" / "packager.py", "station/packager.py")
-        for p in (root / "station" / "ui").iterdir():
-            if p.is_file():
-                z.write(p, f"station/ui/{p.name}")
-        bat = root / "run_station.bat"
-        if bat.is_file():
-            z.write(bat, "run_aetherlink.bat")
+        z.writestr("Run Acheron Transfer.bat", _RUN_BAT.replace("\n", "\r\n"))
+        for p in sorted(pkg.rglob("*")):
+            if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+                z.write(p, p.relative_to(root).as_posix())
         offdir = root / "offline_deps"
         if offdir.is_dir():
             for w in offdir.glob("*.whl"):
@@ -146,6 +140,12 @@ hosting.
 _READ_ME_SOURCE = _READ_ME + """
 NOTE - source version
 This zip contains the Python source form (no .exe was available when it was
-exported). You need Python 3.9+ installed: double-click run_aetherlink.bat
-and it sets itself up.
+exported). You need Python 3.9+ installed: double-click
+"Run Acheron Transfer.bat" and it sets itself up.
+"""
+
+_RUN_BAT = """@echo off
+cd /d "%~dp0"
+python -c "import cryptography" 2>nul || python -m pip install --quiet --find-links offline_deps cryptography
+python -m acheron
 """
