@@ -49,7 +49,7 @@
 
   if (!(window.pywebview && window.pywebview.api)) {
     document.addEventListener("DOMContentLoaded", () => {
-      showToast("Not connected to the AetherLink program. Start it with AetherLink.exe or run_station.bat.", "error");
+      showToast("Not connected to the AetherLink program. Start it with AcheronTransfer.exe or run_station.bat.", "error");
     });
   }
   const api = (window.pywebview && window.pywebview.api) || new Proxy({}, {
@@ -169,7 +169,7 @@
         `<li>Log in (credentials are often printed on the router).</li>` +
         `<li>Find <b>Port Forwarding</b> (may be under Advanced, NAT, or Virtual Server).</li>` +
         `<li>Add a rule: protocol <b>TCP</b>, external port <b>${port}</b>, forwarded to this PC, internal port <b>${port}</b>.</li>` +
-        `<li>Make sure Windows Firewall allowed AetherLink.</li>` +
+        `<li>Make sure Windows Firewall allowed Acheron Transfer.</li>` +
         `<li>Stop Hosting, Start Hosting again, and send the new code.</li>` +
         `</ol></details>`;
     }
@@ -548,7 +548,7 @@
           renderSendProgress(d);
           if (d.status === "complete") {
             showToast("Files sent and verified.", "success");
-            notify("AetherLink", "Files sent and verified.");
+            notify("Acheron Transfer", "Files sent and verified.");
             S.stagedFiles = [];
             renderFileList();
           } else if (d.status === "declined") {
@@ -560,7 +560,7 @@
           S.activeRecv = d;
           if (d.status === "complete" && d.save_dir) {
             S.lastSavedDir = d.save_dir;
-            notify("AetherLink", "Files received to " + d.save_dir);
+            notify("Acheron Transfer", "Files received to " + d.save_dir);
           } else if (d.status === "error") {
             showToast(d.error || "Transfer failed.", "error");
           }
@@ -575,7 +575,7 @@
         };
         $("#receiveBadge").classList.add("show");
         showToast("Incoming files — open the Receive tab.");
-        notify("AetherLink", "Incoming file transfer.");
+        notify("Acheron Transfer", "Incoming file transfer.");
         if (S.view === "receive") renderReceive();
         break;
       case "history_update":

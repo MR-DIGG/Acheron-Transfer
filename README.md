@@ -1,14 +1,24 @@
-# AetherLink
+# Acheron Transfer
+
+*(formerly AetherLink)*
+
+## Getting the app
+
+Every change to `main` is built automatically on GitHub (see `.github/workflows/build.yml`):
+the build makes a single `AcheronTransfer.exe` with the interface and icons bundled inside,
+starts it to check it works (`scripts/smoke_test.ps1`), and publishes it on the
+[Releases](../../releases/latest) page together with `AcheronTransfer-Share.zip`.
+
 
 Simple, secure file transfer between two Windows PCs, anywhere in the world. Files travel directly from one computer to the other over an end-to-end encrypted connection — no account, no cloud service, no upload limits.
 
-## Quick start
+## Building it yourself (optional)
 
 1. Install Python 3.9+ from https://www.python.org/downloads/ (tick *"Add python.exe to PATH"*).
-2. Double-click **`build_all.bat`**. The first run takes a few minutes and works offline using the wheels bundled in `offline_deps\`.
+2. Double-click **`build_all.bat`**. The first run takes a few minutes (it uses wheels in `offline_deps\` if present, otherwise downloads them).
 3. When it finishes, the new `dist\` folder contains:
-   - **`AetherLink.exe`** — the app. Run this yourself.
-   - **`AetherLink-Share.zip`** — send this to the other person. They unzip it anywhere and double-click the exe inside. Same program, no install.
+   - **`AcheronTransfer.exe`** — the app. Run this yourself.
+   - **`AcheronTransfer-Share.zip`** — send this to the other person. They unzip it anywhere and double-click the exe inside. Same program, no install.
 
 Prefer running from source without building? Double-click **`run_station.bat`** instead.
 
@@ -27,11 +37,14 @@ Both people run AetherLink. One hosts, the other joins — it doesn't matter who
 
 | File / folder | What it is |
 |---|---|
-| `build_all.bat` | **Run this once** to build `dist\AetherLink.exe` and `dist\AetherLink-Share.zip`. |
+| `build_all.bat` | Builds `dist\AcheronTransfer.exe` and `dist\AcheronTransfer-Share.zip` locally. |
+| `AcheronTransfer.spec` | Build recipe shared by `build_all.bat` and the GitHub build. |
+| `assets\` | App icon. |
+| `scripts\smoke_test.ps1` | Start-up check run on every build. |
 | `run_station.bat` | Runs the app straight from source (no exe build). |
 | `station\` | The app: a tiny local web server (`main.py`), the interface (`ui\`), and the share-zip builder (`packager.py`). |
 | `aetherlink\` | The core library: encryption, wire protocol, file transfer, connection codes, UPnP, settings. |
-| `offline_deps\` | Bundled Python wheels so building and running needs no internet. |
+| `requirements-build.txt` | Exact build tool versions. |
 | `requirements.txt` | The one runtime dependency (`cryptography`), for reference. |
 
 ## Security, in short

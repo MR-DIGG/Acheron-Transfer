@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-_EXE_NAMES = ("AetherLink.exe", "AetherLink-Station.exe")
+_EXE_NAMES = ("AcheronTransfer.exe", "AetherLink.exe", "AetherLink-Station.exe")
 
 
 def _source_root() -> Path:
@@ -63,7 +63,7 @@ def _resolve_out_dir(config, out_dir: Optional[str]) -> Path:
 def make_share_zip(exe_path: Path, zip_path: Path) -> None:
     """Zip a built exe + README into a sendable package."""
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(exe_path, "AetherLink.exe")
+        z.write(exe_path, "AcheronTransfer.exe")
         z.writestr("README.txt", _READ_ME)
 
 
@@ -71,7 +71,7 @@ def build_share_package(config, identity=None, out_dir: str | None = None) -> st
     """Create the sharing zip. Prefers the built exe; falls back to source."""
     directory = _resolve_out_dir(config, out_dir)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    zip_path = directory / f"AetherLink-{stamp}.zip"
+    zip_path = directory / f"AcheronTransfer-{stamp}.zip"
 
     exe = find_app_exe()
     root = _source_root()
@@ -83,7 +83,7 @@ def build_share_package(config, identity=None, out_dir: str | None = None) -> st
     main_py = root / "station" / "main.py"
     if not main_py.is_file():
         raise FileNotFoundError(
-            "No built AetherLink.exe was found and the source files are not "
+            "No built AcheronTransfer.exe was found and the source files are not "
             "available from this install. Run build_all.bat in the project "
             "folder, then export again.")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -112,16 +112,16 @@ build_node_package = build_share_package
 find_node_exe = find_app_exe
 
 
-_READ_ME = """AetherLink
-===========
+_READ_ME = """Acheron Transfer
+================
 Secure, direct, end-to-end encrypted file transfer between two computers.
 No accounts, no servers - files go straight from one PC to the other.
 
 GETTING CONNECTED (2 minutes)
-1. Unzip this anywhere and double-click AetherLink.exe.
+1. Unzip this anywhere and double-click AcheronTransfer.exe.
    (Windows may warn about an unrecognized app: click "More info", then
    "Run anyway". If the firewall asks, click "Allow".)
-2. Your browser opens the AetherLink window.
+2. Your browser opens the Acheron Transfer window.
 3. One of you hosts, the other joins - it does not matter who:
      - The person whose screen says "Port opened automatically" after
        clicking Connect -> Host -> Start Hosting should be the host.

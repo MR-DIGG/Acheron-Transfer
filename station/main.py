@@ -279,7 +279,7 @@ def _ctype(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     return {".html": "text/html; charset=utf-8", ".css": "text/css",
             ".js": "text/javascript", ".svg": "image/svg+xml",
-            ".png": "image/png", ".woff2": "font/woff2"}.get(ext, "application/octet-stream")
+            ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}.get(ext, "application/octet-stream")
 
 
 def _prepare_index(ui_dir: str) -> str:
@@ -325,8 +325,8 @@ def main():
 
     url = f"http://{HOST}:{port}/?t={SESSION_TOKEN[:6]}"
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    print(f"AetherLink Station v{__version__} running at {url}")
-    print("Keep this window open. Close it to quit AetherLink.")
+    print(f"Acheron Transfer v{__version__} running at {url}")
+    print("Keep this window open. Close it to quit Acheron Transfer.")
     try:
         webbrowser.open(url)
     except Exception:

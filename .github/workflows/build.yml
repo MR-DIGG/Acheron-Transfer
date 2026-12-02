@@ -1,0 +1,61 @@
+name: Build Windows app
+
+# Builds AcheronTransfer.exe every time code lands on main, checks that it
+# starts, and publishes it as the latest release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Build AcheronTransfer.exe
+        run: python -m PyInstaller --noconfirm --clean AcheronTransfer.spec
+
+      - name: Check that the app starts
+        shell: pwsh
+        run: ./scripts/smoke_test.ps1 -Exe dist/AcheronTransfer.exe
+
+      - name: Make the sharing zip
+        run: python -c "from pathlib import Path; from station.packager import make_share_zip; make_share_zip(Path('dist/AcheronTransfer.exe'), Path('dist/AcheronTransfer-Share.zip'))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AcheronTransfer
+          path: |
+            dist/AcheronTransfer.exe
+            dist/AcheronTransfer-Share.zip
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = python -c "import aetherlink; print(aetherlink.__version__)"
+          $tag = "v$version-build$env:GITHUB_RUN_NUMBER"
+          $sha = "$env:GITHUB_SHA".Substring(0, 7)
+          gh release create $tag dist/AcheronTransfer.exe dist/AcheronTransfer-Share.zip `
+            --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" `
+            --title "Acheron Transfer $version (build $env:GITHUB_RUN_NUMBER)" `
+            --notes "Built automatically from commit $sha. Download AcheronTransfer.exe and run it." `
+            --latest
