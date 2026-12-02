@@ -9,213 +9,344 @@
 </head>
 <body>
 
-<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+<div class="sheet">
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-<header class="header">
-  <div class="header-inner">
-    <div class="brand">
-      <span class="brand-name">Acheron Transfer</span>
-      <span class="brand-sub">encrypted file transfer</span>
-    </div>
-    <div class="status" id="statusBox">
-      <span class="status-dot idle" id="statusDot"></span>
-      <span id="statusLabel">Not connected</span>
-      <button class="btn btn-small" id="disconnectBtn" style="display:none;">Disconnect</button>
-    </div>
-  </div>
-  <nav class="tabs" aria-label="Primary">
-    <button class="tab active" data-view="connect" type="button">Connect</button>
-    <button class="tab" data-view="send" type="button">Send</button>
-    <button class="tab" data-view="receive" type="button">Receive <span class="tab-badge" id="receiveBadge"></span></button>
-    <button class="tab" data-view="history" type="button">History</button>
-    <button class="tab" data-view="settings" type="button">Settings</button>
-  </nav>
-</header>
-
-<main class="main">
-
-  <!-- ---------- CONNECT ---------- -->
-  <section class="view active" id="view-connect">
-    <p class="lead">One person hosts, the other joins — it doesn't matter who. Only the host's network needs to accept the connection.</p>
-
-    <div class="mode-toggle" role="tablist">
-      <button role="tab" class="active" id="modeHostBtn" type="button" aria-selected="true">Host</button>
-      <button role="tab" id="modeJoinBtn" type="button" aria-selected="false">Join</button>
-    </div>
-
-    <div id="hostPane">
-      <div class="card">
-        <div class="card-label">Your connection code</div>
-        <div class="code-block" id="connectionCodeDisplay">Click “Start Hosting” to get a code</div>
-        <div class="btn-row">
-          <button class="btn btn-primary" id="hostToggleBtn">Start Hosting</button>
-          <button class="btn" id="copyCodeBtn">Copy Code</button>
-        </div>
-        <div class="waiting" id="waitingIndicator" style="display:none;">Waiting for the other person to join…</div>
-      </div>
-      <div class="banner" id="reachBanner" style="display:none;"></div>
-    </div>
-
-    <div id="joinPane" class="hidden">
-      <div class="card">
-        <label class="card-label" for="joinCodeInput">Paste the code you were given</label>
-        <input type="text" id="joinCodeInput" class="mono" placeholder="AETH-XXXX-XXXX-…" autocomplete="off" spellcheck="false" />
-        <div class="btn-row">
-          <button class="btn btn-primary" id="joinBtn">Connect</button>
-        </div>
-        <div class="waiting" id="joinStatus" style="display:none;"></div>
-      </div>
-    </div>
-
-    <div class="card meta-card">
-      <div class="meta-row"><span>Your fingerprint</span><span class="mono" id="infoFingerprint">—</span></div>
-      <div class="meta-row"><span>Peer</span><span class="mono" id="infoPeer">—</span></div>
-      <div class="meta-row"><span>Encryption</span><span id="infoCipher">—</span></div>
-    </div>
-  </section>
-
-  <!-- ---------- SEND ---------- -->
-  <section class="view" id="view-send">
-    <p class="lead">Pick files and send them to the connected computer.</p>
-
-    <div class="card">
-      <div class="btn-row">
-        <button class="btn btn-primary" id="browseBtn" type="button">Choose Files…</button>
-        <button class="btn" id="clearFilesBtn" style="display:none;">Clear</button>
-        <button class="btn btn-primary" id="sendFilesBtn" style="display:none;">Send</button>
-      </div>
-      <div class="file-list" id="fileList"></div>
-      <div class="file-total" id="fileTotal" style="display:none;"></div>
-    </div>
-
-    <div class="card" id="sendProgressPanel" style="display:none;">
-      <div class="card-label">Sending… <span id="sendProgressPct">0%</span></div>
-      <div class="progress-track"><div class="progress-fill" id="sendBar"></div></div>
-      <div class="progress-stats" id="sendStats"></div>
-    </div>
-  </section>
-
-  <!-- ---------- RECEIVE ---------- -->
-  <section class="view" id="view-receive">
-    <p class="lead">When the other person sends files, they show up here.</p>
-    <div id="receiveContent">
-      <div class="card empty">No incoming transfers.</div>
-    </div>
-  </section>
-
-  <!-- ---------- HISTORY ---------- -->
-  <section class="view" id="view-history">
-    <p class="lead">Past transfers in this session.</p>
-    <div class="card">
-      <table class="history-table" id="historyTable">
-        <thead>
-          <tr><th>Time</th><th>Direction</th><th>Files</th><th>Size</th><th>Status</th></tr>
-        </thead>
-        <tbody id="historyTbody"></tbody>
-      </table>
-      <div class="empty" id="historyEmpty">No transfers yet.</div>
-    </div>
-  </section>
-
-  <!-- ---------- SETTINGS ---------- -->
-  <section class="view" id="view-settings">
-
-    <div class="card">
-      <div class="card-title">General</div>
-      <div class="setting-row">
-        <div><div class="setting-label">Download folder</div><div class="setting-desc">Where received files are saved.</div></div>
-        <div class="setting-control"><span class="path" id="downloadDirDisplay">—</span><button class="btn btn-small" id="browseDownloadDirBtn">Browse</button></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Start with Windows</div></div>
-        <div class="setting-control"><input type="checkbox" id="startOnBootToggle" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Desktop notifications</div></div>
-        <div class="setting-control"><input type="checkbox" id="notificationsToggle" /></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Connection</div>
-      <div class="setting-row">
-        <div><div class="setting-label">Open port automatically (UPnP)</div><div class="setting-desc">Asks your router to open the port when hosting.</div></div>
-        <div class="setting-control"><input type="checkbox" id="upnpToggle" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Port</div></div>
-        <div class="setting-control"><input type="number" id="manualPortInput" min="1024" max="65535" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Advertised address</div><div class="setting-desc">Advanced. Leave blank for automatic. Behind CGNAT, enter your Tailscale IP (100.x.x.x).</div></div>
-        <div class="setting-control"><input type="text" id="advertiseIpInput" class="mono" placeholder="auto" spellcheck="false" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Ask before accepting files</div></div>
-        <div class="setting-control"><input type="checkbox" id="requireConfirmToggle" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Auto-accept from known peers</div></div>
-        <div class="setting-control"><input type="checkbox" id="autoAcceptToggle" /></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">Transfer &amp; security</div>
-      <div class="setting-row">
-        <div><div class="setting-label">Encryption cipher</div></div>
-        <div class="setting-control">
-          <select id="cipherSelect">
-            <option value="chacha20-poly1305">ChaCha20-Poly1305</option>
-            <option value="aes-256-gcm">AES-256-GCM</option>
-          </select>
+  <header class="head">
+    <div class="headrow">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="17" fill="none" stroke="#22170d" stroke-width="1.2"/>
+          <circle cx="20" cy="20" r="13" fill="none" stroke="#977c55" stroke-width=".8" stroke-dasharray="1.5 2"/>
+          <path d="M20 2 L23 17 L38 20 L23 23 L20 38 L17 23 L2 20 L17 17 Z" fill="#22170d"/>
+          <path d="M20 2 L23 17 L20 20 Z M38 20 L23 23 L20 20 Z M20 38 L17 23 L20 20 Z M2 20 L17 17 L20 20 Z" fill="#7e2416"/>
+          <circle cx="20" cy="20" r="2" fill="#ead8b2"/>
+        </svg>
+        <div>
+          <div class="brand-name">Acheron Transfer</div>
+          <div class="brand-sub">encrypted file transfer, shore to shore</div>
         </div>
       </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Verify file integrity</div><div class="setting-desc">Hash-check every received file.</div></div>
-        <div class="setting-control"><input type="checkbox" id="verifyIntegrityToggle" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Bandwidth limit (Mbps)</div><div class="setting-desc">0 = unlimited.</div></div>
-        <div class="setting-control"><input type="number" id="bandwidthInput" min="0" step="1" /></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Chunk size</div></div>
-        <div class="setting-control">
-          <select id="chunkSizeSelect">
-            <option value="64">64 KB</option>
-            <option value="256">256 KB</option>
-            <option value="1024">1 MB</option>
-            <option value="4096">4 MB</option>
-          </select>
+
+      <div class="shores" id="statusBox">
+        <div class="shore">
+          <div class="who">This shore</div>
+          <div class="id" id="selfId">You</div>
+        </div>
+        <div class="river">
+          <svg viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true">
+            <path id="riverPath" d="M0 17 Q 12.5 11 25 17 T 50 17 T 75 17 T 100 17 T 125 17 T 150 17 T 175 17 T 200 17" fill="none" stroke="#977c55" stroke-width="1.6" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <span class="state"><span class="status-dot idle" id="statusDot"></span><span id="statusLabel">Not connected</span></span>
+        </div>
+        <div class="shore far">
+          <div class="who">Far shore</div>
+          <div class="id" id="farId">nobody yet</div>
         </div>
       </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Your key fingerprint</div><div class="setting-desc mono" id="settingsFingerprint">—</div></div>
-        <div class="setting-control"><button class="btn btn-small btn-danger" id="regenKeysBtn">Regenerate</button></div>
+
+      <div class="disc-slot">
+        <button class="btn" id="disconnectBtn" type="button" style="display:none;">Disconnect</button>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-title">About</div>
-      <div class="setting-row">
-        <div><div class="setting-label">Version</div></div>
-        <div class="setting-control mono" id="versionTag">—</div>
+    <nav class="tabs" aria-label="Primary">
+      <button class="tab active" data-view="connect" type="button">Connect</button>
+      <button class="tab" data-view="send" type="button">Send</button>
+      <button class="tab" data-view="receive" type="button">Receive<span class="tab-badge" id="receiveBadge"></span></button>
+      <button class="tab" data-view="history" type="button">History</button>
+      <button class="tab" data-view="settings" type="button">Settings</button>
+    </nav>
+  </header>
+
+  <main class="main">
+
+    <!-- ================= CONNECT ================= -->
+    <section class="view active" id="view-connect">
+      <p class="lead">One person hosts, the other joins. It doesn't matter who. Only the host's network needs to accept the connection.</p>
+
+      <div class="cols"><div class="col-main">
+        <div class="mode" role="tablist">
+          <button role="tab" class="active" id="modeHostBtn" type="button" aria-selected="true"><b>Host</b><span>Get a code and give it to the other person</span></button>
+          <button role="tab" id="modeJoinBtn" type="button" aria-selected="false"><b>Join</b><span>Paste the code the other person gave you</span></button>
+        </div>
+
+        <div id="hostPane">
+          <div class="ticket">
+            <div class="ticket-top"><span class="label">Your connection code</span><span class="obol">Passage token</span></div>
+            <div class="code empty" id="connectionCodeDisplay">Click “Start Hosting” to get a code</div>
+            <div class="row spread">
+              <div class="row">
+                <button class="btn btn-primary" id="hostToggleBtn" type="button">Start Hosting</button>
+                <button class="btn" id="copyCodeBtn" type="button">Copy Code</button>
+              </div>
+              <div class="waiting" id="waitingIndicator" style="display:none;"><span class="status-dot hosting"></span>Waiting for the other person to join…</div>
+            </div>
+            <ol class="steps" id="hostSteps">
+              <li class="now">Start hosting</li>
+              <li>Send the code to the other person</li>
+              <li>Wait for them to join</li>
+            </ol>
+          </div>
+        </div>
+
+        <div id="joinPane" class="hidden">
+          <div class="ticket">
+            <div class="ticket-top"><label class="label" for="joinCodeInput">Paste the code you were given</label><span class="obol">Passage token</span></div>
+            <input type="text" id="joinCodeInput" class="join-input" placeholder="AETH-XXXX-XXXX-…" autocomplete="off" spellcheck="false" />
+            <div class="row spread">
+              <button class="btn btn-primary" id="joinBtn" type="button">Connect</button>
+              <div class="waiting" id="joinStatus" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+      </div><div class="col-side">
+        <div class="report" id="reachBanner" style="display:none;"></div>
+        <div class="facts">
+          <div class="label">Connection details</div>
+          <div class="ledger">
+            <div class="lrow"><span class="k">Your fingerprint</span><span class="dots"></span><span class="v" id="infoFingerprint">—</span></div>
+            <div class="lrow"><span class="k">Peer</span><span class="dots"></span><span class="v" id="infoPeer">—</span></div>
+            <div class="lrow"><span class="k">Encryption</span><span class="dots"></span><span class="v" id="infoCipher">—</span></div>
+          </div>
+        </div>
+        <div class="facts"><div class="h">How a crossing works</div><p>The host gets a code. The other person pastes it under Join. Once you're both connected, either of you can send files from the Send tab. Everything is encrypted end to end.</p></div>
+      </div></div>
+    </section>
+
+    <!-- ================= SEND ================= -->
+    <section class="view" id="view-send">
+      <p class="lead">Pick files and send them to the connected computer.</p>
+
+      <div class="cols"><div class="col-main">
+        <div id="sendProgressPanel" style="display:none;">
+          <div class="crossing">
+            <div class="crossing-head"><span class="h" id="sendHead">Sending…</span><span class="pct" id="sendProgressPct">0%</span></div>
+            <div class="slot"><canvas id="sendFerry" aria-label="The ferryman carries your files across the river"></canvas></div>
+            <div class="shore-names"><span>You</span><span id="sendFarName">Far shore</span></div>
+            <div class="scale"><span class="label">Chart scale</span><span class="ruler" id="sendRuler"></span><span id="sendRulerText"></span><span class="zoom" id="sendZoom"></span></div>
+            <div class="bar"><i id="sendBar"></i></div>
+            <div class="stats" id="sendStats">
+              <div><b id="sendMoved">—</b><span>Moved</span></div>
+              <div><b id="sendSpeed">—</b><span>Speed</span></div>
+              <div><b id="sendEta">—</b><span>Time left</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cargo emptyc" id="cargoEmpty">
+          <canvas class="crate" id="crate" width="16" height="12" aria-hidden="true"></canvas>
+          <div class="h">The hold is empty</div>
+          <button class="btn btn-primary btn-big" id="browseBtn" type="button">Choose Files…</button>
+        </div>
+        <div class="cargo" id="cargoFull" style="display:none;">
+          <div class="row spread">
+            <span class="h">Cargo</span>
+            <button class="btn btn-small" id="browseMoreBtn" type="button">Choose more…</button>
+          </div>
+          <div class="file-list" id="fileList"></div>
+          <div class="total" id="fileTotal" style="display:none;"></div>
+          <div class="row end">
+            <button class="btn" id="clearFilesBtn" type="button" style="display:none;">Clear</button>
+            <button class="btn btn-primary btn-big" id="sendFilesBtn" type="button" style="display:none;">Send across →</button>
+          </div>
+        </div>
+      </div><div class="col-side">
+        <div class="facts"><div class="h">Crossing to</div>
+          <div class="ledger">
+            <div class="lrow"><span class="k">Far shore</span><span class="dots"></span><span class="v" id="sideFar">—</span></div>
+            <div class="lrow"><span class="k">Encryption</span><span class="dots"></span><span class="v" id="sideCipher">—</span></div>
+            <div class="lrow"><span class="k">Integrity check</span><span class="dots"></span><span class="v" id="sideVerify">—</span></div>
+            <div class="lrow"><span class="k">Speed limit</span><span class="dots"></span><span class="v" id="sideLimit">—</span></div>
+          </div>
+          <p>These come from Settings. The other person chooses where the files land.</p>
+        </div>
+        <div class="facts"><div class="h">Reading the river</div>
+          <p>The ferry's place on the river is how much has been sent. Bigger or slower transfers get a wider river drawn from further away, so the ferryman looks smaller but keeps poling at his usual pace.</p>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ================= RECEIVE ================= -->
+    <section class="view" id="view-receive">
+      <p class="lead">When the other person sends files, they show up here.</p>
+
+      <div class="cols"><div class="col-main" id="receiveContent">
+        <div class="calm" id="rNone">
+          <div class="calm-box"><canvas id="calmFerry" aria-hidden="true"></canvas></div>
+          <div>No incoming transfers.</div>
+          <div class="muted small">The ferry is on the other shore.</div>
+        </div>
+
+        <div id="rReq" style="display:none;">
+          <div class="letter">
+            <div class="wax" aria-hidden="true">A</div>
+            <div class="from" id="reqFrom">From the far shore</div>
+            <div class="h">The other person wants to send you files</div>
+            <div class="file-list" id="reqFiles"></div>
+            <div class="total"><span>Total</span><span class="mono" id="reqTotal">—</span></div>
+            <div class="row end">
+              <button class="btn btn-danger" id="declineIncomingBtn" type="button">Decline</button>
+              <button class="btn btn-primary btn-big" id="acceptIncomingBtn" type="button">Accept</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="rRecv" style="display:none;">
+          <div class="crossing">
+            <div class="crossing-head"><span class="h" id="recvHead">Receiving…</span><span class="pct" id="recvPct">0%</span></div>
+            <div class="slot"><canvas id="recvFerry" aria-label="The ferryman brings the files across the river"></canvas></div>
+            <div class="shore-names"><span id="recvFarName">Far shore</span><span>You</span></div>
+            <div class="scale"><span class="label">Chart scale</span><span class="ruler" id="recvRuler"></span><span id="recvRulerText"></span><span class="zoom" id="recvZoom"></span></div>
+            <div class="bar"><i id="recvBar"></i></div>
+            <div class="stats">
+              <div><b id="recvMoved">—</b><span>Moved</span></div>
+              <div><b id="recvSpeed">—</b><span>Speed</span></div>
+              <div><b id="recvEta">—</b><span>Time left</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="rDone" style="display:none;">
+          <div class="landed">
+            <span class="anchor" aria-hidden="true">⚓</span>
+            <div><div class="h">Landed safely. Files saved to:</div><div class="path" id="rDonePath"></div></div>
+          </div>
+        </div>
+      </div><div class="col-side">
+        <div class="facts"><div class="h">Arrivals</div>
+          <div class="ledger">
+            <div class="lrow"><span class="k">Saved to</span><span class="dots"></span><span class="v" id="sideSaveDir">—</span></div>
+            <div class="lrow"><span class="k">Ask before accepting</span><span class="dots"></span><span class="v" id="sideAsk">—</span></div>
+            <div class="lrow"><span class="k">Auto-accept known peers</span><span class="dots"></span><span class="v" id="sideAuto">—</span></div>
+            <div class="lrow"><span class="k">Integrity check</span><span class="dots"></span><span class="v" id="sideVerify2">—</span></div>
+          </div>
+          <p>Change these in Settings.</p>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ================= HISTORY (ledger) ================= -->
+    <section class="view" id="view-history">
+      <p class="lead">Past transfers in this session.</p>
+      <div class="cols"><div class="col-main">
+        <div id="historyLedger">
+          <div class="ledger-title">Ledger · this session</div>
+          <div class="tablewrap">
+            <table class="ledger-table" id="historyTable">
+              <thead>
+                <tr><th>Time</th><th>Direction</th><th>Files</th><th class="r">Size</th><th>Status</th></tr>
+              </thead>
+              <tbody id="historyTbody"></tbody>
+            </table>
+          </div>
+          <div class="ledger-foot" id="historyFoot"></div>
+        </div>
+        <div class="calm" id="historyEmpty">
+          <div>No transfers yet.</div>
+          <div class="muted small">Each crossing is written in the ledger here.</div>
+        </div>
+      </div><div class="col-side">
+        <div class="facts"><div class="h">This session</div>
+          <div class="tally">
+            <div><b id="tSent">0</b><span>Sent</span></div>
+            <div><b id="tRecv">0</b><span>Received</span></div>
+            <div><b id="tLanded">0 B</b><span>Landed</span></div>
+            <div><b id="tNot">0</b><span>Not landed</span></div>
+          </div>
+          <p>History clears when you close the app.</p>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ================= SETTINGS (one list) ================= -->
+    <section class="view" id="view-settings">
+      <div class="setlist">
+        <div class="set">
+          <div><div class="nm">Download folder</div><div class="ds">Where received files are saved.</div></div>
+          <div class="ctl"><span class="path-short" id="downloadDirDisplay">—</span><button class="btn btn-small" id="browseDownloadDirBtn" type="button">Browse</button></div>
+        </div>
+        <div class="set">
+          <div class="nm">Start with Windows</div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="startOnBootToggle" aria-label="Start with Windows" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div class="nm">Desktop notifications</div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="notificationsToggle" aria-label="Desktop notifications" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Open port automatically (UPnP)</div><div class="ds">Asks your router to open the port when hosting.</div></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="upnpToggle" aria-label="Open port automatically" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div class="nm">Port</div>
+          <div class="ctl"><input type="number" id="manualPortInput" min="1024" max="65535" aria-label="Port" /></div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Advertised address</div><div class="ds">Advanced. Leave blank for automatic. Behind CGNAT, enter your Tailscale IP (100.x.x.x).</div></div>
+          <div class="ctl"><input type="text" id="advertiseIpInput" class="mono" placeholder="auto" spellcheck="false" aria-label="Advertised address" /></div>
+        </div>
+        <div class="set">
+          <div class="nm">Ask before accepting files</div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="requireConfirmToggle" aria-label="Ask before accepting files" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div class="nm">Auto-accept from known peers</div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="autoAcceptToggle" aria-label="Auto-accept from known peers" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div class="nm">Encryption cipher</div>
+          <div class="ctl">
+            <select id="cipherSelect" aria-label="Encryption cipher">
+              <option value="chacha20-poly1305">ChaCha20-Poly1305</option>
+              <option value="aes-256-gcm">AES-256-GCM</option>
+            </select>
+          </div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Verify file integrity</div><div class="ds">Hash-check every received file.</div></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="verifyIntegrityToggle" aria-label="Verify file integrity" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Bandwidth limit (Mbps)</div><div class="ds">0 = unlimited.</div></div>
+          <div class="ctl"><input type="number" id="bandwidthInput" min="0" step="1" aria-label="Bandwidth limit" /></div>
+        </div>
+        <div class="set">
+          <div class="nm">Chunk size</div>
+          <div class="ctl">
+            <select id="chunkSizeSelect" aria-label="Chunk size">
+              <option value="64">64 KB</option>
+              <option value="256">256 KB</option>
+              <option value="1024">1 MB</option>
+              <option value="4096">4 MB</option>
+            </select>
+          </div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Your key fingerprint</div><div class="ds mono" id="settingsFingerprint">—</div></div>
+          <div class="ctl"><button class="btn btn-small btn-danger" id="regenKeysBtn" type="button">Regenerate</button></div>
+        </div>
+        <div class="set">
+          <div class="nm">Version</div>
+          <div class="ctl mono" id="versionTag">—</div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Share Acheron Transfer</div><div class="ds">Creates a zip of this app to send to the other person.</div></div>
+          <div class="ctl"><button class="btn btn-small" id="exportNodeBtn" type="button">Create zip</button></div>
+        </div>
       </div>
-      <div class="setting-row">
-        <div><div class="setting-label">Share Acheron Transfer</div><div class="setting-desc">Creates a zip of this app to send to the other person.</div></div>
-        <div class="setting-control"><button class="btn btn-small" id="exportNodeBtn">Create zip</button></div>
+
+      <div class="save-bar" id="settingsSaveBar">
+        <span class="msg" id="settingsSaveMsg">All changes saved</span>
+        <button class="btn btn-small" id="settingsRevertBtn" type="button">Revert</button>
+        <button class="btn btn-small btn-primary" id="settingsSaveBtn" type="button">Save Changes</button>
       </div>
-    </div>
+    </section>
 
-    <div class="save-bar" id="settingsSaveBar">
-      <button class="btn" id="settingsRevertBtn">Revert</button>
-      <button class="btn btn-primary" id="settingsSaveBtn">Save Changes</button>
-    </div>
-  </section>
+  </main>
+</div>
 
-</main>
-
+<script src="ferryman.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

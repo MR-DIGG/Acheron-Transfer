@@ -17,7 +17,7 @@ try {
       try {
         $page = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -UseBasicParsing -TimeoutSec 3
         if ($page.StatusCode -eq 200 -and $page.Content -match "Acheron Transfer") {
-          foreach ($asset in "app.js", "styles.css", "favicon.png") {
+          foreach ($asset in "app.js", "styles.css", "favicon.png", "ferryman.js", "fonts/cinzel.woff2", "fonts/spectral-400.woff2", "fonts/courier-prime-400.woff2") {
             $r = Invoke-WebRequest -Uri "http://127.0.0.1:$port/$asset" -UseBasicParsing -TimeoutSec 3
             if ($r.StatusCode -ne 200) { throw "Bundled file $asset missing" }
           }
