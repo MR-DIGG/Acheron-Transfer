@@ -1,4 +1,7 @@
 *.bat text eol=crlf
 *.py text eol=lf
-*.pdf binary
 *.ico binary
+*.ps1 text eol=crlf
+*.png binary
+*.gif binary
+*.woff2 binary

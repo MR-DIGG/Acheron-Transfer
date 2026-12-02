@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acheron-transfer"
+dynamic = ["version"]
+description = "Direct, end-to-end encrypted file transfer between two PCs. No accounts, no cloud, no size limits."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["cryptography>=42"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Communications :: File Sharing",
+    "Topic :: Security :: Cryptography",
+]
+
+[project.optional-dependencies]
+# Exact versions used to build AcheronTransfer.exe
+build = ["cryptography==49.0.0", "pyinstaller==6.21.0"]
+test = ["pytest>=8"]
+
+[project.scripts]
+acheron-transfer = "acheron.app.server:main"
+
+[project.urls]
+Homepage = "https://github.com/MR-DIGG/Acheron-Transfer"
+Download = "https://github.com/MR-DIGG/Acheron-Transfer/releases/latest"
+
+[tool.setuptools.dynamic]
+version = { attr = "acheron.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["acheron*"]
+
+[tool.setuptools.package-data]
+"acheron.app" = ["ui/*", "ui/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

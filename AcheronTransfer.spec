@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Builds the single-file AcheronTransfer.exe.
-# Used by both build_all.bat (local) and the GitHub build (.github/workflows/build.yml).
+# Used by both scripts/build.ps1 (local) and the GitHub build (.github/workflows/build.yml).
 from PyInstaller.utils.hooks import collect_all
 
 datas = [
-    ('station/ui', 'ui'),        # the app's interface (HTML, CSS, JS, favicon)
+    ('acheron/app/ui', 'ui'),    # the app's interface (HTML, CSS, JS, fonts, favicon)
     ('assets', 'assets'),        # icons and other assets
 ]
 binaries = []
@@ -14,7 +14,7 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['station/main.py'],
+    ['acheron/__main__.py'],
     pathex=['.'],
     binaries=binaries,
     datas=datas,

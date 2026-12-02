@@ -1,3 +1,0 @@
-# Exact versions used to build AcheronTransfer.exe (same as the original local build).
-cryptography==49.0.0
-pyinstaller==6.21.0

@@ -1,11 +1,11 @@
-"""AetherLink Station - user-facing app (browser edition, zero heavy deps).
+"""Acheron Transfer desktop app (browser edition, zero heavy deps).
 
 Runs a tiny local-only HTTP server that serves the UI and bridges its
 JavaScript API to the shared LinkEngine, then opens your default browser. The
 only third-party dependency is `cryptography`; the GUI, HTTP bridge and native
 file pickers all use the Python standard library (http.server + tkinter).
 
-Run:  python station/main.py     (or use run_station.bat / the built .exe)
+Run:  python -m acheron     (or the built AcheronTransfer.exe)
 """
 
 from __future__ import annotations
@@ -19,16 +19,14 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(BASE)
-for pth in (ROOT, getattr(sys, "_MEIPASS", "")):
-    if pth and pth not in sys.path:
-        sys.path.insert(0, pth)
+from acheron import __version__
+from acheron.app.packager import build_share_package, find_app_exe
+from acheron.core.config import Config
+from acheron.core.engine import LinkEngine
+from acheron.core.identity import Identity
 
-from aetherlink import __version__
-from aetherlink.config import Config
-from aetherlink.engine import LinkEngine
-from aetherlink.identity import Identity
+BASE = os.path.dirname(os.path.abspath(__file__))            # acheron/app
+ROOT = os.path.dirname(os.path.dirname(BASE))                 # project root
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8760
@@ -38,7 +36,7 @@ SESSION_TOKEN = secrets.token_urlsafe(24)
 def resource_dir() -> str:
     base = getattr(sys, "_MEIPASS", ROOT)
     for cand in (os.path.join(base, "ui"),
-                 os.path.join(base, "station", "ui"),
+                 os.path.join(base, "acheron", "app", "ui"),
                  os.path.join(BASE, "ui")):
         if os.path.isdir(cand):
             return cand
@@ -101,10 +99,6 @@ class Api:
     def get_state(self, *_):
         st = self.engine.state()
         st["version"] = __version__
-        try:
-            from station.packager import find_app_exe
-        except ImportError:
-            from packager import find_app_exe
         st["node_built"] = find_app_exe() is not None
         return st
 
@@ -169,10 +163,6 @@ class Api:
     def export_node(self, *_):
         """Builds the sharing zip (one app for everyone; name kept for UI compat)."""
         try:
-            from station.packager import build_share_package
-        except ImportError:
-            from packager import build_share_package
-        try:
             return {"ok": True, "path": build_share_package(self.config, self.identity)}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
@@ -184,7 +174,7 @@ class Api:
 
 
 def _apply_start_on_boot(enable: bool) -> None:
-    """Register/unregister Station in the current user's Windows Run key.
+    """Register/unregister the app in the current user's Windows Run key.
     Best-effort: silently no-ops on non-Windows or when running from source
     without a stable executable path."""
     try:
@@ -196,7 +186,7 @@ def _apply_start_on_boot(enable: bool) -> None:
     if getattr(sys, "frozen", False):
         cmd = f'"{sys.executable}"'
     else:
-        script = os.path.abspath(__file__)
+        script = os.path.join(ROOT, "acheron", "__main__.py")
         pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         runner = pyw if os.path.isfile(pyw) else sys.executable
         cmd = f'"{runner}" "{script}"'

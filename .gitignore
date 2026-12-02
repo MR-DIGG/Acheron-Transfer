@@ -1,5 +1,6 @@
 # Personal files (never uploaded)
 *.json
+!.github/**/*.json
 *.log
 *.lnk
 *.bak
@@ -21,3 +22,7 @@ __pycache__/
 *.zip
 offline_deps/
 old-source/
+
+# Test and tool caches
+.pytest_cache/
+*.egg-info/

@@ -1,5 +1,5 @@
 /* Acheron Transfer: UI logic.
-   Talks to station/main.py through the injected window.pywebview.api bridge.
+   Talks to acheron/app/server.py through the injected window.pywebview.api bridge.
    Plain vanilla JS, no build step, no external network.
    The ferryman animation lives in ferryman.js (window.Ferryman). */
 
@@ -61,7 +61,7 @@
 
   if (!(window.pywebview && window.pywebview.api)) {
     document.addEventListener("DOMContentLoaded", () => {
-      showToast("Not connected to the Acheron Transfer program. Start it with AcheronTransfer.exe or run_station.bat.", "error");
+      showToast("Not connected to the Acheron Transfer program. Start it with AcheronTransfer.exe.", "error");
     });
   }
   const api = (window.pywebview && window.pywebview.api) || new Proxy({}, {
