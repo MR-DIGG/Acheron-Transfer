@@ -1,0 +1,11 @@
+# AetherLink runtime dependency:
+cryptography>=42
+#
+# Everything else the app uses is the Python standard library
+# (http.server, tkinter, socket, hashlib, hmac).
+#
+# For BUILDING the standalone .exe you also need:
+#   pyinstaller>=6
+#
+# All of the above are included as offline Windows wheels in offline_deps/,
+# so no internet connection is required. See README.md.

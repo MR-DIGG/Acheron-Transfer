@@ -1,0 +1,23 @@
+# Personal files (never uploaded)
+*.json
+*.log
+*.lnk
+*.bak
+*.bak*
+*.old
+*.tmp
+*.ini
+desktop.ini
+Thumbs.db
+
+# Build output and local tools (rebuilt automatically)
+.venv/
+venv/
+build/
+dist/
+__pycache__/
+*.pyc
+*.exe
+*.zip
+offline_deps/
+old-source/

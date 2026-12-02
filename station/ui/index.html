@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AetherLink</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<header class="header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-name">AetherLink</span>
+      <span class="brand-sub">encrypted file transfer</span>
+    </div>
+    <div class="status" id="statusBox">
+      <span class="status-dot idle" id="statusDot"></span>
+      <span id="statusLabel">Not connected</span>
+      <button class="btn btn-small" id="disconnectBtn" style="display:none;">Disconnect</button>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="Primary">
+    <button class="tab active" data-view="connect" type="button">Connect</button>
+    <button class="tab" data-view="send" type="button">Send</button>
+    <button class="tab" data-view="receive" type="button">Receive <span class="tab-badge" id="receiveBadge"></span></button>
+    <button class="tab" data-view="history" type="button">History</button>
+    <button class="tab" data-view="settings" type="button">Settings</button>
+  </nav>
+</header>
+
+<main class="main">
+
+  <!-- ---------- CONNECT ---------- -->
+  <section class="view active" id="view-connect">
+    <p class="lead">One person hosts, the other joins — it doesn't matter who. Only the host's network needs to accept the connection.</p>
+
+    <div class="mode-toggle" role="tablist">
+      <button role="tab" class="active" id="modeHostBtn" type="button" aria-selected="true">Host</button>
+      <button role="tab" id="modeJoinBtn" type="button" aria-selected="false">Join</button>
+    </div>
+
+    <div id="hostPane">
+      <div class="card">
+        <div class="card-label">Your connection code</div>
+        <div class="code-block" id="connectionCodeDisplay">Click “Start Hosting” to get a code</div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="hostToggleBtn">Start Hosting</button>
+          <button class="btn" id="copyCodeBtn">Copy Code</button>
+        </div>
+        <div class="waiting" id="waitingIndicator" style="display:none;">Waiting for the other person to join…</div>
+      </div>
+      <div class="banner" id="reachBanner" style="display:none;"></div>
+    </div>
+
+    <div id="joinPane" class="hidden">
+      <div class="card">
+        <label class="card-label" for="joinCodeInput">Paste the code you were given</label>
+        <input type="text" id="joinCodeInput" class="mono" placeholder="AETH-XXXX-XXXX-…" autocomplete="off" spellcheck="false" />
+        <div class="btn-row">
+          <button class="btn btn-primary" id="joinBtn">Connect</button>
+        </div>
+        <div class="waiting" id="joinStatus" style="display:none;"></div>
+      </div>
+    </div>
+
+    <div class="card meta-card">
+      <div class="meta-row"><span>Your fingerprint</span><span class="mono" id="infoFingerprint">—</span></div>
+      <div class="meta-row"><span>Peer</span><span class="mono" id="infoPeer">—</span></div>
+      <div class="meta-row"><span>Encryption</span><span id="infoCipher">—</span></div>
+    </div>
+  </section>
+
+  <!-- ---------- SEND ---------- -->
+  <section class="view" id="view-send">
+    <p class="lead">Pick files and send them to the connected computer.</p>
+
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn btn-primary" id="browseBtn" type="button">Choose Files…</button>
+        <button class="btn" id="clearFilesBtn" style="display:none;">Clear</button>
+        <button class="btn btn-primary" id="sendFilesBtn" style="display:none;">Send</button>
+      </div>
+      <div class="file-list" id="fileList"></div>
+      <div class="file-total" id="fileTotal" style="display:none;"></div>
+    </div>
+
+    <div class="card" id="sendProgressPanel" style="display:none;">
+      <div class="card-label">Sending… <span id="sendProgressPct">0%</span></div>
+      <div class="progress-track"><div class="progress-fill" id="sendBar"></div></div>
+      <div class="progress-stats" id="sendStats"></div>
+    </div>
+  </section>
+
+  <!-- ---------- RECEIVE ---------- -->
+  <section class="view" id="view-receive">
+    <p class="lead">When the other person sends files, they show up here.</p>
+    <div id="receiveContent">
+      <div class="card empty">No incoming transfers.</div>
+    </div>
+  </section>
+
+  <!-- ---------- HISTORY ---------- -->
+  <section class="view" id="view-history">
+    <p class="lead">Past transfers in this session.</p>
+    <div class="card">
+      <table class="history-table" id="historyTable">
+        <thead>
+          <tr><th>Time</th><th>Direction</th><th>Files</th><th>Size</th><th>Status</th></tr>
+        </thead>
+        <tbody id="historyTbody"></tbody>
+      </table>
+      <div class="empty" id="historyEmpty">No transfers yet.</div>
+    </div>
+  </section>
+
+  <!-- ---------- SETTINGS ---------- -->
+  <section class="view" id="view-settings">
+
+    <div class="card">
+      <div class="card-title">General</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Download folder</div><div class="setting-desc">Where received files are saved.</div></div>
+        <div class="setting-control"><span class="path" id="downloadDirDisplay">—</span><button class="btn btn-small" id="browseDownloadDirBtn">Browse</button></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Start with Windows</div></div>
+        <div class="setting-control"><input type="checkbox" id="startOnBootToggle" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Desktop notifications</div></div>
+        <div class="setting-control"><input type="checkbox" id="notificationsToggle" /></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Connection</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Open port automatically (UPnP)</div><div class="setting-desc">Asks your router to open the port when hosting.</div></div>
+        <div class="setting-control"><input type="checkbox" id="upnpToggle" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Port</div></div>
+        <div class="setting-control"><input type="number" id="manualPortInput" min="1024" max="65535" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Advertised address</div><div class="setting-desc">Advanced. Leave blank for automatic. Behind CGNAT, enter your Tailscale IP (100.x.x.x).</div></div>
+        <div class="setting-control"><input type="text" id="advertiseIpInput" class="mono" placeholder="auto" spellcheck="false" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Ask before accepting files</div></div>
+        <div class="setting-control"><input type="checkbox" id="requireConfirmToggle" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Auto-accept from known peers</div></div>
+        <div class="setting-control"><input type="checkbox" id="autoAcceptToggle" /></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Transfer &amp; security</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Encryption cipher</div></div>
+        <div class="setting-control">
+          <select id="cipherSelect">
+            <option value="chacha20-poly1305">ChaCha20-Poly1305</option>
+            <option value="aes-256-gcm">AES-256-GCM</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Verify file integrity</div><div class="setting-desc">Hash-check every received file.</div></div>
+        <div class="setting-control"><input type="checkbox" id="verifyIntegrityToggle" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Bandwidth limit (Mbps)</div><div class="setting-desc">0 = unlimited.</div></div>
+        <div class="setting-control"><input type="number" id="bandwidthInput" min="0" step="1" /></div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Chunk size</div></div>
+        <div class="setting-control">
+          <select id="chunkSizeSelect">
+            <option value="64">64 KB</option>
+            <option value="256">256 KB</option>
+            <option value="1024">1 MB</option>
+            <option value="4096">4 MB</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Your key fingerprint</div><div class="setting-desc mono" id="settingsFingerprint">—</div></div>
+        <div class="setting-control"><button class="btn btn-small btn-danger" id="regenKeysBtn">Regenerate</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">About</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Version</div></div>
+        <div class="setting-control mono" id="versionTag">—</div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Share AetherLink</div><div class="setting-desc">Creates a zip of this app to send to the other person.</div></div>
+        <div class="setting-control"><button class="btn btn-small" id="exportNodeBtn">Create zip</button></div>
+      </div>
+    </div>
+
+    <div class="save-bar" id="settingsSaveBar">
+      <button class="btn" id="settingsRevertBtn">Revert</button>
+      <button class="btn btn-primary" id="settingsSaveBtn">Save Changes</button>
+    </div>
+  </section>
+
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
