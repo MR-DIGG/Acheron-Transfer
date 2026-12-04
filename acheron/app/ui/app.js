@@ -123,6 +123,7 @@
   const peerName = (st) => {
     const p = st && st.peer;
     if (!p) return "";
+    if (p.name && p.name !== "peer") return p.name;
     return shortId(p.fingerprint) || p.ip || "";
   };
   const farName = () => peerName(S.appState) || "Peer";
@@ -531,6 +532,70 @@
     $("#infoFingerprint").textContent = state.local_fingerprint || "—";
     $("#infoPeer").textContent = (state.peer && (state.peer.ip || state.peer.fingerprint)) || "—";
     $("#infoCipher").textContent = isLinked(state) ? (CIPHER_LABELS[state.cipher] || state.cipher || "—") : "—";
+    $("#infoSafety").textContent = (isLinked(state) && state.peer && state.peer.safety) || "—";
+    renderLan();
+  }
+
+  /* ---------- On this network ---------- */
+
+  function renderLan() {
+    const st = S.appState || {};
+    const L = S.lan || st.lan || {};
+    const free = st.status === "idle" || st.status === "hosting";
+    const self = $("#lanSelf");
+    if (!L.running) self.textContent = "";
+    else if (L.visible) self.textContent = `Others see this computer as ${L.name}`;
+    else self.textContent = "This computer is hidden (Settings)";
+
+    const reqBox = $("#lanRequest");
+    const req = L.request || S.lanRequest;
+    if (req) {
+      reqBox.style.display = "";
+      reqBox.innerHTML =
+        `<div class="report warn"><span class="stamp">Knock</span><div>` +
+        `<b>${escapeHtml(req.name)}</b> <span class="mono">(${escapeHtml(req.ip)})</span> wants to connect.<br>` +
+        `Safety number <span class="safety">${escapeHtml(req.safety)}</span>. Their screen shows the same number; ` +
+        `if it doesn't match, decline.` +
+        `<div class="row end" style="margin-top:10px"><button class="btn" type="button" data-lan-answer="0">Decline</button>` +
+        `<button class="btn btn-primary" type="button" data-lan-answer="1">Accept</button></div></div></div>`;
+    } else {
+      reqBox.style.display = "none";
+      reqBox.innerHTML = "";
+    }
+
+    const list = $("#lanList");
+    const hint = $("#lanHint");
+    const peers = L.peers || [];
+    if (!L.running || !L.available) {
+      list.innerHTML = "";
+      hint.textContent = L.running
+        ? "The local network list couldn't start on this computer. Codes still work."
+        : "Looking for other computers…";
+      return;
+    }
+    const wait = S.lanWaiting;
+    list.innerHTML = peers.map((p) => {
+      const waiting = wait && wait.id === p.id;
+      let right;
+      if (waiting) {
+        right = `<span class="note">Waiting for them to accept… safety number <span class="safety">${escapeHtml(wait.safety || "…")}</span></span>`;
+      } else if (p.busy) {
+        right = `<span class="note">busy</span>`;
+      } else {
+        right = `<button class="btn btn-small" type="button" data-lan-connect="${escapeHtml(p.id)}"${free && !wait ? "" : " disabled"}>Connect</button>`;
+      }
+      return `<div class="lan-row${p.busy ? " busy" : ""}"><span class="lamp"></span>` +
+        `<div><div class="nm">${escapeHtml(p.name)}</div><div class="ip">${escapeHtml(p.ip)}</div></div>${right}</div>`;
+    }).join("");
+    hint.textContent = peers.length
+      ? "Click Connect and the other person accepts on their screen. No code needed."
+      : "No other computers found yet. Open Acheron Transfer on the other computer, on the same Wi-Fi or network. " +
+        "Still nothing? Windows Firewall may be blocking it: allow Acheron Transfer on Private networks on both computers.";
+  }
+
+  async function refreshLan() {
+    try { S.lan = await api.lan_peers(); } catch (e) { return; }
+    if (S.view === "connect") renderLan();
   }
 
   function renderReachBanner() {
@@ -750,6 +815,7 @@
     $("#startOnBootToggle").checked = !!s.start_on_boot;
     $("#notificationsToggle").checked = !!s.notifications;
     $("#upnpToggle").checked = !!s.upnp_enabled;
+    $("#lanVisibleToggle").checked = s.lan_visible !== false;
     $("#manualPortInput").value = s.manual_port;
     $("#advertiseIpInput").value = s.advertise_ip || "";
     $("#requireConfirmToggle").checked = !!s.require_confirmation;
@@ -798,6 +864,8 @@
     if (!state || typeof state !== "object" || state.ok === false) return state;
     S.appState = state;
     S.history = state.history || [];
+    if (state.lan) S.lan = state.lan;
+    if (state.status !== "connecting") S.lanWaiting = null;
     renderStatus(state);
     if (S.view === "connect") renderConnect(state);
     renderHistory();
@@ -952,6 +1020,34 @@
       if (e.key === "Enter") $("#joinBtn").click();
     });
 
+    /* on this network */
+    $("#lanBox").addEventListener("click", async (e) => {
+      const go = e.target.closest("[data-lan-connect]");
+      if (go && !go.disabled) {
+        const id = go.dataset.lanConnect;
+        const peer = ((S.lan && S.lan.peers) || []).find((p) => p.id === id);
+        S.lanWaiting = { id, name: peer ? peer.name : "", safety: "" };
+        renderLan();
+        const res = await api.lan_connect(id);
+        if (!res || !res.ok) {
+          S.lanWaiting = null;
+          renderLan();
+          showToast((res && res.error) || "Could not connect.", "error");
+        }
+        await refreshState();
+        return;
+      }
+      const ans = e.target.closest("[data-lan-answer]");
+      if (ans) {
+        const accept = ans.dataset.lanAnswer === "1";
+        S.lanRequest = null;
+        if (S.lan) S.lan.request = null;
+        await api.respond_lan(accept);
+        if (!accept) showToast("Declined.");
+        renderLan();
+      }
+    });
+
     /* send: staging */
     $("#browseBtn").addEventListener("click", () => stageSouls(false));
     $("#browseFolderBtn").addEventListener("click", () => stageSouls(true));
@@ -1028,6 +1124,7 @@
       ["startOnBootToggle", "start_on_boot", "checked"],
       ["notificationsToggle", "notifications", "checked"],
       ["upnpToggle", "upnp_enabled", "checked"],
+      ["lanVisibleToggle", "lan_visible", "checked"],
       ["manualPortInput", "manual_port", "value", Number],
       ["advertiseIpInput", "advertise_ip", "value"],
       ["requireConfirmToggle", "require_confirmation", "checked"],
@@ -1140,6 +1237,7 @@
       case "status":
         refreshState();
         if (d.status === "connected") {
+          S.lanWaiting = null;
           $("#joinStatus").style.display = "none";
           showToast("Connected. Encrypted link ready.", "success");
         }
@@ -1153,6 +1251,7 @@
         $("#joinStatus").textContent = "Reaching the far shore… (" + (d.step || "") + ")";
         break;
       case "connect_failed":
+        S.lanWaiting = null;
         $("#joinStatus").style.display = "none";
         showToast(d.error || "Connection failed.", "error");
         refreshState();
@@ -1166,6 +1265,27 @@
         break;
       case "transfer_progress":
         crossingEvent(d);
+        break;
+      case "lan_request":
+        S.lanRequest = d;
+        if (S.lan) S.lan.request = d;
+        showToast(`${d.name || "A computer on your network"} wants to connect. Accept on the Connect tab.`);
+        notify("Acheron Transfer", `${d.name || "A computer on your network"} wants to connect.`);
+        if (S.view !== "send" && S.view !== "receive") switchView("connect");
+        renderLan();
+        break;
+      case "lan_request_closed":
+        S.lanRequest = null;
+        if (S.lan) S.lan.request = null;
+        renderLan();
+        break;
+      case "lan_waiting":
+        if (S.lanWaiting) S.lanWaiting.safety = d.safety || "";
+        else S.lanWaiting = { id: "", name: d.name, safety: d.safety || "" };
+        renderLan();
+        break;
+      case "incoming_refused":
+        showToast(d.error || "Couldn't receive that crossing.", "error");
         break;
       case "incoming_request":
         if (d.auto) {
@@ -1243,6 +1363,8 @@
     renderReceive();
     setInterval(pollOnce, 400);
     pollOnce();
+    setInterval(refreshLan, 2000);
+    refreshLan();
     requestAnimationFrame(frame);
   }
 

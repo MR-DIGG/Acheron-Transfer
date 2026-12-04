@@ -20,6 +20,11 @@ from .protocol import read_exact
 from .upnp import UPnPClient, public_ip_fallback
 
 HANDSHAKE_TIMEOUT = 30.0
+ACCEPT_HANDSHAKE_TIMEOUT = 10.0   # a silent or junk caller can't hold the host for longer
+
+
+class HandshakeFailed(Exception):
+    """One caller failed to complete the handshake; the listener is still fine."""
 
 
 @dataclass
@@ -71,7 +76,7 @@ def open_host(preferred_port: int = 47600, use_upnp: bool = True,
     except OSError:
         ls.bind(("0.0.0.0", 0))  # let the OS pick a free port
     port = ls.getsockname()[1]
-    ls.listen(1)
+    ls.listen(4)
 
     upnp = None
     external_mapped = False
@@ -130,36 +135,69 @@ def open_host(preferred_port: int = 47600, use_upnp: bool = True,
                       double_nat=double_nat, advertised=advertised)
 
 
-def accept_peer(handle: HostHandle):
-    """Block for one incoming peer and complete the responder handshake."""
-    handle.listen_sock.settimeout(None)
-    conn, addr = handle.listen_sock.accept()
+def tune(conn: socket.socket) -> None:
+    """Socket options for a live link: send small control frames at once, and
+    let the OS notice a peer that vanished without closing the connection."""
+    for level, opt in ((socket.IPPROTO_TCP, socket.TCP_NODELAY),
+                       (socket.SOL_SOCKET, socket.SO_KEEPALIVE)):
+        try:
+            conn.setsockopt(level, opt, 1)
+        except OSError:
+            pass
+
+
+def respond_handshake(conn: socket.socket, pairing_secret: bytes, cipher: str,
+                      timeout: float = ACCEPT_HANDSHAKE_TIMEOUT) -> Session:
+    """Run the responder side on an accepted socket. Closes it and raises
+    HandshakeFailed if the caller is wrong, slow, or not an Acheron peer."""
+    try:
+        conn.settimeout(timeout)
+        hs = HandshakeState(is_initiator=False, pairing_secret=pairing_secret, cipher=cipher)
+        msg1 = read_exact(conn, 32 + 16)
+        conn.sendall(hs.read(msg1))
+        msg3 = read_exact(conn, 32)
+        hs.read(msg3)
+        session = hs.session()
+        conn.settimeout(None)
+        return session
+    except Exception as exc:  # noqa: BLE001 - any failure is this caller's problem
+        try:
+            conn.close()
+        except OSError:
+            pass
+        raise HandshakeFailed(str(exc) or type(exc).__name__) from None
+
+
+def initiate_handshake(conn: socket.socket, pairing_secret: bytes, cipher: str) -> Session:
     conn.settimeout(HANDSHAKE_TIMEOUT)
-    hs = HandshakeState(is_initiator=False,
-                        pairing_secret=handle.code.pairing_secret,
-                        cipher=handle.code.cipher)
-    msg1 = read_exact(conn, 32 + 16)
-    msg2 = hs.read(msg1)
-    conn.sendall(msg2)
-    msg3 = read_exact(conn, 32)
-    hs.read(msg3)
+    hs = HandshakeState(is_initiator=True, pairing_secret=pairing_secret, cipher=cipher)
+    conn.sendall(hs.start())
+    msg2 = read_exact(conn, 32 + 16 + 32)
+    conn.sendall(hs.read(msg2))
     session = hs.session()
     conn.settimeout(None)
+    return session
+
+
+def accept_peer(handle: HostHandle):
+    """Block for one incoming caller and complete the responder handshake.
+
+    Raises HandshakeFailed for a caller that doesn't complete it (the listener
+    stays open: call again), or OSError once the listener is closed."""
+    handle.listen_sock.settimeout(None)
+    conn, addr = handle.listen_sock.accept()
+    session = respond_handshake(conn, handle.code.pairing_secret, handle.code.cipher)
     return conn, session, addr
 
 
 def join(code: ConnectionCode, timeout: float = 15.0):
     """Dial a host and complete the initiator handshake."""
     conn = socket.create_connection((code.public_ip, code.port), timeout=timeout)
-    conn.settimeout(HANDSHAKE_TIMEOUT)
-    hs = HandshakeState(is_initiator=True, pairing_secret=code.pairing_secret,
-                        cipher=code.cipher)
-    conn.sendall(hs.start())
-    msg2 = read_exact(conn, 32 + 16 + 32)
-    msg3 = hs.read(msg2)
-    conn.sendall(msg3)
-    session = hs.session()
-    conn.settimeout(None)
+    try:
+        session = initiate_handshake(conn, code.pairing_secret, code.cipher)
+    except Exception:
+        conn.close()
+        raise
     return conn, session
 
 

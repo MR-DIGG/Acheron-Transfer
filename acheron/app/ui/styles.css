@@ -172,6 +172,20 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- dotted-leader facts ---------- */
 .ledger { display: grid; gap: 4px; }
+
+/* ---------- On this network (local discovery) ---------- */
+.lan-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.lan-list { display: grid; gap: 0; }
+.lan-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 10px 2px; border-bottom: 1px dotted var(--rule); }
+.lan-row:first-child { border-top: 1px dotted var(--rule); }
+.lan-row .lamp { width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px rgba(75,90,34,.18); }
+.lan-row.busy .lamp { background: var(--ink-3); box-shadow: none; }
+.lan-row .nm { font-family: var(--f-display); font-weight: 600; font-size: 15.5px; letter-spacing: .04em; overflow-wrap: anywhere; }
+.lan-row .ip { font-family: var(--f-code); font-size: 13.5px; color: var(--ink-2); }
+.lan-row .note { font-size: 14px; color: var(--ink-2); font-style: italic; }
+.lanbox #lanHint { margin: 0; color: var(--ink-2); }
+.lanbox .report { margin: 0; }
+.safety { font-family: var(--f-code); font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
 .lrow { display: flex; align-items: baseline; gap: 8px; font-size: 15.5px; }
 .lrow .k { white-space: nowrap; }
 .lrow .dots { flex: 1; border-bottom: 1.5px dotted var(--ink-3); transform: translateY(-4px); min-width: 20px; }
