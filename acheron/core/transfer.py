@@ -25,7 +25,9 @@ Wire flow (all control messages are JSON CONTROL frames)::
     complete                    ->
 
 Every byte is already sealed by the Session AEAD; per-file BLAKE2b digests add
-end-to-end integrity verification on top.
+end-to-end integrity verification on top. The receiver answers each finished
+file with ``file_ok`` or ``file_failed``; a failed file is sent once more, then
+turned back, and only confirmed files count as delivered.
 """
 
 from __future__ import annotations
@@ -48,6 +50,17 @@ ProgressCb = Callable[[dict], None]
 JournalCb = Callable[[str, dict], None]
 
 POLL = 0.2   # seconds to wait for a frame while idle or paused
+KEEPALIVE_EVERY = 10.0   # ping the peer after this long without sending anything
+DEAD_AFTER = 45.0        # this long without hearing anything means the link is gone
+ACCEPT_WAIT = 150.0      # longest a sender waits for "accept" (the prompt times out at 120 s)
+SOCKET_TIMEOUT = 60.0    # a send that can't move for this long means the peer is gone
+MANIFEST_PAGE = 5000     # file entries per control frame (frames are capped at 8 MB)
+
+# What this side understands, exchanged in the manifest and in "accept":
+#   acks       the receiver confirms each file (file_ok / file_failed); the
+#              sender only counts a file as delivered after file_ok
+#   keepalive  this side pings during a crossing, so silence means a dead link
+CAPS = ["acks", "keepalive"]
 
 
 @dataclass
@@ -74,6 +87,7 @@ class TransferState:
     save_dir: str = ""
     resumed: bool = False
     speed: float = 0.0
+    peer_manifest: Optional[dict] = None   # set when the sender yielded to the peer's offer
 
 
 class Controls:
@@ -233,10 +247,14 @@ def _control(body: bytes) -> dict:
         return {}
 
 
-def _hash_prefix(path: str, nbytes: int, chunk: int = 1024 * 1024):
-    """BLAKE2b state over the first nbytes of a file (to continue a resumed file)."""
+def _hash_prefix(path: str, nbytes: int, chunk: int = 1024 * 1024, busy=None):
+    """BLAKE2b state over the first nbytes of a file (to continue a resumed file).
+
+    busy() is called about once a second: hashing a big kept piece can take
+    minutes, and the peer must keep hearing from us meanwhile."""
     h = hashlib.blake2b(digest_size=32)
     left = nbytes
+    last = time.time()
     with open(path, "rb") as fh:
         while left > 0:
             b = fh.read(min(chunk, left))
@@ -244,7 +262,71 @@ def _hash_prefix(path: str, nbytes: int, chunk: int = 1024 * 1024):
                 break
             h.update(b)
             left -= len(b)
+            if busy and time.time() - last >= 1.0:
+                busy()
+                last = time.time()
     return h, nbytes - left
+
+
+# --------------------------------------------------------------------------- #
+# Link health (shared by both sides)
+# --------------------------------------------------------------------------- #
+class _Link:
+    """Tracks when we last heard from / spoke to the peer during a crossing.
+
+    Both sides send a keepalive whenever they've been quiet for KEEPALIVE_EVERY
+    (a paused crossing, a long accept prompt, a receiver that only listens), so
+    silence longer than DEAD_AFTER means the link is gone, not just idle."""
+
+    def __init__(self, sock, session: Session, watch: bool):
+        self.sock, self.session = sock, session
+        self.watch = watch          # only when the peer is known to send keepalives
+        now = time.time()
+        self.last_rx = now
+        self.last_tx = now
+
+    def send_control(self, obj: dict):
+        p.send_control(self.sock, self.session, obj)
+        self.last_tx = time.time()
+
+    def sent(self):
+        self.last_tx = time.time()
+
+    def heard(self):
+        self.last_rx = time.time()
+
+    def busy(self):
+        """We're working (not reading): keep the peer informed, and don't count
+        our own busy time as the peer's silence."""
+        now = time.time()
+        if now - self.last_tx >= KEEPALIVE_EVERY:
+            p.send_frame(self.sock, self.session, p.T_KEEPALIVE, b"")
+            self.last_tx = now
+        self.last_rx = now
+
+    def tick(self):
+        now = time.time()
+        if now - self.last_tx >= KEEPALIVE_EVERY:
+            p.send_frame(self.sock, self.session, p.T_KEEPALIVE, b"")
+            self.last_tx = now
+        if self.watch and now - self.last_rx > DEAD_AFTER:
+            raise ConnectionError("the other computer stopped answering")
+
+    def recv(self):
+        """Next non-keepalive frame (caller checked the socket is readable)."""
+        while True:
+            ftype, body = p.recv_frame(self.sock, self.session)
+            self.heard()
+            if ftype != p.T_KEEPALIVE:
+                return ftype, body
+            if not _readable(self.sock, 0):
+                return None, b""
+
+
+def _pages(entries: list, size: Optional[int] = None):
+    size = size or MANIFEST_PAGE
+    for i in range(0, len(entries), size):
+        yield i, entries[i:i + size]
 
 
 # --------------------------------------------------------------------------- #
@@ -255,11 +337,17 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                progress: Optional[ProgressCb] = None,
                controls: Optional[Controls] = None,
                already_done: Optional[List[int]] = None,
-               journal: Optional[JournalCb] = None) -> TransferState:
+               journal: Optional[JournalCb] = None,
+               yield_to_peer: bool = False) -> TransferState:
     """Run one crossing as the sender.
 
     already_done: indexes delivered in an earlier, interrupted run of this same
-    crossing (resume). They are announced in the manifest and skipped."""
+    crossing (resume). They are announced in the manifest and skipped.
+
+    yield_to_peer: if the peer offers its own crossing while we wait for an
+    answer (both pressed Send at once), step aside: return status "yielded"
+    with the peer's manifest in ``peer_manifest`` so the caller can receive
+    first and send afterwards. Exactly one side of a link yields."""
     controls = controls or Controls()
     done_before = set(already_done or [])
     files = [dict(_entry(s), done=(s.size if i in done_before else 0),
@@ -269,31 +357,47 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                        order=[i for i in range(len(specs)) if i not in done_before],
                        resumed=bool(done_before))
     specs = list(specs)
+    entries = list(manifest.get("files") or [_entry(s) for s in specs])
+    wire = dict(manifest, files=entries[:MANIFEST_PAGE], file_count=len(entries), caps=CAPS)
     if done_before:
-        manifest = dict(manifest, resume=True, delivered=sorted(done_before))
-    p.send_control(sock, session, manifest)
+        wire.update(resume=True, delivered=sorted(done_before))
+    link = _Link(sock, session, watch=False)
+    link.send_control(wire)
     _emit(ts, progress, force=True)
 
     # wait for accept / decline (local cancel still works while waiting)
+    deadline = time.time() + ACCEPT_WAIT
     while True:
         for c in controls.drain():
             if c["action"] == "cancel":
-                p.send_control(sock, session, {"op": "cancelled", "transfer_id": ts.transfer_id})
+                link.send_control({"op": "cancelled", "transfer_id": ts.transfer_id})
                 ts.status = "cancelled"
                 _emit(ts, progress, force=True)
                 return ts
+        if time.time() > deadline:
+            raise ConnectionError("the other computer never answered the offer")
         if not _readable(sock, POLL):
             continue
-        ftype, body = _recv_skip_keepalive(sock, session)
+        ftype, body = link.recv()
         if ftype != p.T_CONTROL:
             continue
         reply = _control(body)
-        if reply.get("op") in ("accept", "decline"):
+        op = reply.get("op")
+        if op in ("accept", "decline"):
             break
+        if op == "manifest" and isinstance(reply.get("files"), list):
+            if yield_to_peer:
+                ts.status = "yielded"
+                ts.peer_manifest = reply
+                return ts
+            # the other side yields to us: it will answer our offer first
     if reply.get("op") != "accept":
         ts.status = "declined"
         _emit(ts, progress, force=True)
         return ts
+
+    acks = "acks" in (reply.get("caps") or []) or bool(reply.get("acks"))
+    link.watch = acks           # receivers that confirm files also send keepalives
 
     have: Dict[int, int] = {}
     for k, v in (reply.get("have") or {}).items():
@@ -308,13 +412,20 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
     fh = None
     hasher = None
     last_emit = 0.0
+    awaiting: set = set()           # sent, waiting for the receiver to confirm
+    retries: Dict[int, int] = {}
     if journal:
         journal("start", {"transfer_id": ts.transfer_id,
                           "files": [{"path": s.path, "name": s.name, "size": s.size, "rel": s.rel} for s in specs],
                           "done": sorted(done_before)})
 
     def announce(obj):
-        p.send_control(sock, session, dict(obj, transfer_id=ts.transfer_id))
+        link.send_control(dict(obj, transfer_id=ts.transfer_id))
+
+    # the rest of a very long list follows in pages (one frame is capped at 8 MB)
+    for start, page in _pages(entries):
+        if start:
+            announce({"op": "add_files", "start": start, "files": page})
 
     def close_current():
         nonlocal fh, hasher
@@ -322,7 +433,7 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
             fh.close()
         fh, hasher = None, None
 
-    def turn_back(idx: int):
+    def turn_back(idx: int, note: str = ""):
         f = ts.files[idx]
         if f["status"] not in ("wait", "pass"):
             return
@@ -330,9 +441,33 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
             close_current()
             ts.current = -1
         f["status"] = "turned"
+        if note:
+            f["note"] = note
         if idx in ts.order:
             ts.order.remove(idx)
         announce({"op": "skipped", "idx": idx})
+
+    def confirmed(idx: int):
+        if idx not in awaiting:
+            return
+        awaiting.discard(idx)
+        if journal:
+            journal("done", {"transfer_id": ts.transfer_id, "idx": idx})
+
+    def failed(idx: int):
+        """The receiver's copy didn't match: send it once more, then give up on it."""
+        if idx not in awaiting:
+            return
+        awaiting.discard(idx)
+        f = ts.files[idx]
+        if retries.get(idx, 0) < 1:
+            retries[idx] = retries.get(idx, 0) + 1
+            f["status"], f["done"] = "wait", 0
+            f["note"] = "failed its check, sending again"
+            ts.order.insert(0, idx)          # the receiver moves it to the front too
+        else:
+            f["status"] = "pass"
+            turn_back(idx, note="failed its check twice")
 
     def apply(c: dict) -> Optional[str]:
         a = c.get("action")
@@ -372,7 +507,8 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                 for s in add:
                     ts.files.append(dict(_entry(s), done=0, status="wait"))
                 ts.order.extend(range(start, len(specs)))
-                announce({"op": "add_files", "start": start, "files": [_entry(s) for s in add]})
+                for off, page in _pages([_entry(s) for s in add]):
+                    announce({"op": "add_files", "start": start + off, "files": page})
                 if journal:
                     journal("add", {"transfer_id": ts.transfer_id,
                                     "files": [{"path": s.path, "name": s.name, "size": s.size, "rel": s.rel} for s in add]})
@@ -397,16 +533,27 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                     if journal:
                         journal("end", {"transfer_id": ts.transfer_id})
                     return ts
-            # peer requests (non-blocking; block briefly when there is nothing to send)
-            wait = POLL if (ts.status == "paused" or (ts.current < 0 and not ts.order)) else 0
+            link.tick()
+            # peer messages (non-blocking; block briefly when there is nothing to send)
+            idle = ts.status == "paused" or (ts.current < 0 and not ts.order)
+            wait = POLL if idle else 0
             while _readable(sock, wait):
-                ftype, body = _recv_skip_keepalive(sock, session)
-                if ftype == p.T_CONTROL:
-                    msg = _control(body)
-                    if msg.get("op") == "request" and msg.get("action") in ("pause", "resume", "cancel", "skip", "order"):
-                        controls.put(msg["action"], idx=msg.get("idx"), order=msg.get("order"))
-                        changed = True
+                ftype, body = link.recv()
                 wait = 0
+                if ftype != p.T_CONTROL:
+                    continue
+                msg = _control(body)
+                op = msg.get("op")
+                if op == "request" and msg.get("action") in ("pause", "resume", "cancel", "skip", "order"):
+                    controls.put(msg["action"], idx=msg.get("idx"), order=msg.get("order"))
+                    changed = True
+                elif op in ("file_ok", "file_failed"):
+                    try:
+                        idx = int(msg.get("idx"))
+                    except (TypeError, ValueError):
+                        continue
+                    (confirmed if op == "file_ok" else failed)(idx)
+                    changed = True
             if changed:
                 _emit(ts, progress, force=True)
                 continue
@@ -415,13 +562,16 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
 
             if ts.current < 0:
                 if not ts.order:
+                    if awaiting:
+                        continue        # last files are still being checked
                     break
                 idx = ts.order.pop(0)
                 spec = specs[idx]
                 offset = have.pop(idx, 0)
                 try:
                     if offset:
-                        hasher, offset = _hash_prefix(spec.path, offset)
+                        hasher, offset = _hash_prefix(spec.path, offset, busy=link.busy)
+                        link.busy()
                     else:
                         hasher = hashlib.blake2b(digest_size=32)
                     fh = open(spec.path, "rb")
@@ -430,7 +580,7 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                     # the file vanished or is locked: turn it back and carry on
                     ts.current = idx
                     ts.files[idx]["status"] = "pass"
-                    turn_back(idx)
+                    turn_back(idx, note="could not be read")
                     continue
                 ts.current = idx
                 f = ts.files[idx]
@@ -439,20 +589,31 @@ def send_files(sock, session: Session, specs: List[FileSpec], manifest: dict,
                 _emit(ts, progress, force=True)
 
             idx = ts.current
-            chunk = fh.read(chunk_size)
+            left = specs[idx].size - ts.files[idx]["done"]
+            chunk = fh.read(min(chunk_size, left)) if left > 0 else b""
             if chunk:
                 hasher.update(chunk)
                 p.send_data(sock, session, idx, chunk)
+                link.sent()
                 ts.files[idx]["done"] += len(chunk)
                 rate.account(len(chunk))
                 ts.speed = rate.speed
+            elif left > 0:
+                # the file got shorter since it was listed: don't send half of it
+                turn_back(idx, note="changed while sending")
+                _emit(ts, progress, force=True)
+                continue
             else:
                 p.send_file_done(sock, session, idx, hasher.digest())
+                link.sent()
                 close_current()
                 ts.files[idx]["status"] = "done"
                 ts.files[idx]["done"] = ts.files[idx]["size"]
+                ts.files[idx].pop("note", None)
                 ts.current = -1
-                if journal:
+                if acks:
+                    awaiting.add(idx)
+                elif journal:
                     journal("done", {"transfer_id": ts.transfer_id, "idx": idx})
                 _emit(ts, progress, force=True)
                 continue
@@ -494,17 +655,25 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
 
     partials: for a resumed crossing, {file index: path of the kept .alpart}."""
     controls = controls or Controls()
+    caps = manifest.get("caps") or []
+    acks = "acks" in caps               # the sender waits for file_ok / file_failed
     mfiles = [f for f in manifest.get("files", []) if isinstance(f, dict)]
     delivered = set(int(i) for i in (manifest.get("delivered") or []) if str(i).isdigit())
-    files = [{"name": _safe_name(f.get("name", "")), "size": max(0, int(f.get("size", 0) or 0)),
-              "rel": str(f.get("rel") or ""),
-              "done": (int(f.get("size", 0) or 0) if i in delivered else 0),
-              "status": ("done" if i in delivered else "wait")} for i, f in enumerate(mfiles)]
+
+    def entry(i: int, f: dict) -> dict:
+        size = max(0, int(f.get("size", 0) or 0))
+        return {"name": _safe_name(f.get("name", "")), "size": size,
+                "rel": str(f.get("rel") or ""),
+                "done": (size if i in delivered else 0),
+                "status": ("done" if i in delivered else "wait")}
+
+    files = [entry(i, f) for i, f in enumerate(mfiles)]
     ts = TransferState(transfer_id=manifest["transfer_id"], direction="recv", files=files,
                        order=[i for i in range(len(files)) if i not in delivered],
                        save_dir=save_dir, resumed=bool(delivered or manifest.get("resume")))
+    link = _Link(sock, session, watch="keepalive" in caps)
     if not accept:
-        p.send_control(sock, session, {"op": "decline", "transfer_id": ts.transfer_id})
+        link.send_control({"op": "decline", "transfer_id": ts.transfer_id})
         ts.status = "declined"
         _emit(ts, progress, force=True)
         return ts
@@ -520,7 +689,7 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
             continue
         if 0 <= idx < len(files) and 0 < n < files[idx]["size"]:
             have[str(idx)] = n
-    p.send_control(sock, session, {"op": "accept", "transfer_id": ts.transfer_id, "have": have})
+    link.send_control({"op": "accept", "transfer_id": ts.transfer_id, "have": have, "caps": CAPS})
     ts.status = "active"
     if journal:
         journal("start", {"transfer_id": ts.transfer_id, "save_dir": save_dir,
@@ -563,7 +732,8 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
             tmp_path = Path(keep)
             name = tmp_path.name[:-len(".alpart")] if tmp_path.name.endswith(".alpart") else tmp_path.name
             final = tmp_path.with_name(name)
-            hasher, got = _hash_prefix(str(tmp_path), offset)
+            hasher, got = _hash_prefix(str(tmp_path), offset, busy=link.busy)
+            link.busy()
             if got != offset:
                 raise p.ProtocolError("kept piece is shorter than expected")
             fh = open(tmp_path, "r+b")
@@ -575,6 +745,7 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
             tmp_path = final.with_suffix(final.suffix + ".alpart")
             fh = open(tmp_path, "wb")
             hasher = hashlib.blake2b(digest_size=32)
+        partials.pop(idx, None)          # a second attempt always starts fresh
         final_by_idx[idx] = final
         ts.current = idx
         files[idx]["status"], files[idx]["done"] = "pass", offset
@@ -584,7 +755,26 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
             journal("partial", {"transfer_id": ts.transfer_id, "idx": idx, "path": str(tmp_path)})
 
     def request(action: str, **kw):
-        p.send_control(sock, session, dict(kw, op="request", action=action, transfer_id=ts.transfer_id))
+        link.send_control(dict(kw, op="request", action=action, transfer_id=ts.transfer_id))
+
+    def file_failed(idx: int, why: str):
+        """This copy is bad: drop it and tell the sender, who sends it once more
+        (or turns it back). Older senders can't resend, so it's turned back."""
+        close_current(delete=True)
+        ts.current = -1
+        f = files[idx]
+        f["note"] = why
+        if acks:
+            f["status"], f["done"] = "wait", 0
+            if idx in ts.order:
+                ts.order.remove(idx)
+            ts.order.insert(0, idx)
+            link.send_control({"op": "file_failed", "idx": idx, "reason": why,
+                               "transfer_id": ts.transfer_id})
+        else:
+            f["status"] = "turned"
+            if idx in ts.order:
+                ts.order.remove(idx)
 
     try:
         while True:
@@ -596,13 +786,17 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
                     request("skip", idx=c.get("idx"))
                 elif a == "order":
                     request("order", order=c.get("order"))
+            link.tick()
             if not _readable(sock, POLL):
                 continue
             ftype, body = p.recv_frame(sock, session)
-            if ftype == p.T_DATA:
-                idx, chunk = p.parse_data(body)
+            link.heard()
+            if ftype in (p.T_DATA, p.T_DATA_WIDE):
+                idx, chunk = p.parse_data(body, wide=ftype == p.T_DATA_WIDE)
                 if idx != ts.current or fh is None:
                     begin(idx)          # older senders never announce file_start
+                if files[idx]["done"] + len(chunk) > files[idx]["size"]:
+                    raise p.ProtocolError(f"the sender sent more of {files[idx]['name']} than it announced")
                 fh.write(chunk)
                 hasher.update(chunk)
                 files[idx]["done"] += len(chunk)
@@ -612,25 +806,29 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
                 if now - last_emit > 0.1:
                     last_emit = now
                     _emit(ts, progress)
-            elif ftype == p.T_FILE_DONE:
-                idx, digest = p.parse_file_done(body)
+            elif ftype in (p.T_FILE_DONE, p.T_FILE_DONE_WIDE):
+                idx, digest = p.parse_file_done(body, wide=ftype == p.T_FILE_DONE_WIDE)
                 if idx != ts.current or fh is None:
                     begin(idx)          # zero-byte file: create it now
+                fh.flush()
+                os.fsync(fh.fileno())   # on disk before it's called delivered
                 fh.close()
                 fh = None
-                if verify and hasher.digest() != digest:
-                    ts.status = "error"
-                    ts.error = f"integrity check failed for {files[idx]['name']}"
-                    close_current(delete=True)
-                    _emit(ts, progress, force=True)
-                    return ts
-                if tmp_path and tmp_path.exists():
-                    os.replace(tmp_path, final_by_idx[idx])
-                files[idx]["status"] = "done"
-                files[idx]["done"] = files[idx]["size"]
-                if journal:
-                    journal("partial", {"transfer_id": ts.transfer_id, "idx": idx, "path": None})
-                tmp_path, hasher, ts.current = None, None, -1
+                if files[idx]["done"] != files[idx]["size"]:
+                    file_failed(idx, "arrived at the wrong size")
+                elif verify and hasher.digest() != digest:
+                    file_failed(idx, "failed its integrity check")
+                else:
+                    if tmp_path and tmp_path.exists():
+                        os.replace(tmp_path, final_by_idx[idx])
+                    files[idx]["status"] = "done"
+                    files[idx]["done"] = files[idx]["size"]
+                    files[idx].pop("note", None)
+                    if journal:
+                        journal("partial", {"transfer_id": ts.transfer_id, "idx": idx, "path": None})
+                    tmp_path, hasher, ts.current = None, None, -1
+                    if acks:
+                        link.send_control({"op": "file_ok", "idx": idx, "transfer_id": ts.transfer_id})
                 _emit(ts, progress, force=True)
             elif ftype == p.T_CONTROL:
                 msg = _control(body)
@@ -660,10 +858,10 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
                 elif op == "add_files":
                     for f in msg.get("files") or []:
                         if isinstance(f, dict):
-                            files.append({"name": _safe_name(f.get("name", "")),
-                                          "size": max(0, int(f.get("size", 0) or 0)),
-                                          "rel": str(f.get("rel") or ""), "done": 0, "status": "wait"})
-                            ts.order.append(len(files) - 1)
+                            i = len(files)
+                            files.append(entry(i, f))
+                            if i not in delivered:
+                                ts.order.append(i)
                 elif op == "cancelled":
                     close_current(delete=True)
                     for f in files:
@@ -676,8 +874,6 @@ def recv_files(sock, session: Session, manifest: dict, save_dir: str,
                         journal("end", {"transfer_id": ts.transfer_id})
                     return ts
                 _emit(ts, progress, force=True)
-            elif ftype == p.T_KEEPALIVE:
-                continue
     finally:
         if fh:
             fh.close()

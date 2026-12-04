@@ -13,6 +13,8 @@ Types:
     0x02 DATA      body = 2-byte file index || raw chunk bytes
     0x03 FILE_DONE body = 2-byte file index || 32-byte BLAKE2b digest
     0x04 KEEPALIVE body = empty
+    0x05 DATA      like 0x02, but a 4-byte file index (files past number 65,535)
+    0x06 FILE_DONE like 0x03, but a 4-byte file index
 
 Control message ``op`` values: ``manifest``, ``accept``, ``decline``,
 ``complete``, ``error``, ``hello``.
@@ -32,6 +34,10 @@ T_CONTROL = 0x01
 T_DATA = 0x02
 T_FILE_DONE = 0x03
 T_KEEPALIVE = 0x04
+T_DATA_WIDE = 0x05
+T_FILE_DONE_WIDE = 0x06
+
+SHORT_INDEX_MAX = 0xFFFF
 
 
 class ProtocolError(Exception):
@@ -72,22 +78,32 @@ def send_control(sock, session: Session, obj: dict) -> None:
 
 
 def send_data(sock, session: Session, file_index: int, chunk: bytes) -> None:
-    send_frame(sock, session, T_DATA, struct.pack(">H", file_index) + chunk)
+    # Files past index 65,535 use the wide frame; older peers only ever see the
+    # short one, so crossings that fit in 2 bytes stay compatible with them.
+    if file_index <= SHORT_INDEX_MAX:
+        send_frame(sock, session, T_DATA, struct.pack(">H", file_index) + chunk)
+    else:
+        send_frame(sock, session, T_DATA_WIDE, struct.pack(">I", file_index) + chunk)
 
 
 def send_file_done(sock, session: Session, file_index: int, digest: bytes) -> None:
-    send_frame(sock, session, T_FILE_DONE, struct.pack(">H", file_index) + digest)
+    if file_index <= SHORT_INDEX_MAX:
+        send_frame(sock, session, T_FILE_DONE, struct.pack(">H", file_index) + digest)
+    else:
+        send_frame(sock, session, T_FILE_DONE_WIDE, struct.pack(">I", file_index) + digest)
 
 
-def parse_data(body: bytes) -> Tuple[int, bytes]:
-    if len(body) < 2:
+def parse_data(body: bytes, wide: bool = False) -> Tuple[int, bytes]:
+    n = 4 if wide else 2
+    if len(body) < n:
         raise ProtocolError("short DATA frame")
-    (idx,) = struct.unpack(">H", body[:2])
-    return idx, body[2:]
+    (idx,) = struct.unpack(">I" if wide else ">H", body[:n])
+    return idx, body[n:]
 
 
-def parse_file_done(body: bytes) -> Tuple[int, bytes]:
-    if len(body) != 2 + 32:
+def parse_file_done(body: bytes, wide: bool = False) -> Tuple[int, bytes]:
+    n = 4 if wide else 2
+    if len(body) != n + 32:
         raise ProtocolError("bad FILE_DONE frame")
-    (idx,) = struct.unpack(">H", body[:2])
-    return idx, body[2:]
+    (idx,) = struct.unpack(">I" if wide else ">H", body[:n])
+    return idx, body[n:]

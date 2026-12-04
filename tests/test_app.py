@@ -56,3 +56,15 @@ def test_cannot_read_files_outside_the_interface(app):
     with pytest.raises(urllib.error.HTTPError) as err:
         get(base + "/..%2f..%2fpyproject.toml")
     assert err.value.code in (403, 404)
+
+
+def test_requests_for_another_host_name_are_refused(app):
+    """DNS rebinding: a web page's own domain pointed at 127.0.0.1 is turned away."""
+    server, base = app
+    for path, method in (("/", "GET"), ("/api", "POST")):
+        req = urllib.request.Request(base + path, method=method, headers={
+            "Host": "evil.example:80", "X-AL-Token": server.SESSION_TOKEN},
+            data=(b"{}" if method == "POST" else None))
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req, timeout=5)
+        assert err.value.code == 403

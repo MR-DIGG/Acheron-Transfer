@@ -33,6 +33,7 @@ DEFAULTS = {
     "bandwidth_limit_mbps": 0,       # 0 = unlimited
     "verify_integrity": True,
     "chunk_size_kb": 256,
+    "lan_visible": True,             # show this computer to others on the local network
 }
 
 

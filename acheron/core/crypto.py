@@ -220,6 +220,7 @@ class HandshakeState:
             key_send=self._keys.k_send,
             key_recv=self._keys.k_recv,
             peer_fingerprint=fingerprint(self._peer_pub),
+            safety_number=safety_number(self._transcript),
         )
 
 
@@ -229,17 +230,27 @@ def fingerprint(pub: bytes) -> str:
     return "-".join(h[i:i + 4] for i in range(0, 16, 4))
 
 
+def safety_number(transcript: bytes) -> str:
+    """12 digits both sides compute from the same handshake. Anyone sitting in
+    the middle would have run two different handshakes, so the numbers on the
+    two screens would differ."""
+    n = int.from_bytes(sha256(b"acheron safety v1" + transcript).digest()[:8], "big") % 10**12
+    s = f"{n:012d}"
+    return " ".join(s[i:i + 4] for i in range(0, 12, 4))
+
+
 class Session:
     """A live encrypted session. Sequenced AEAD records, per-direction keys."""
 
     def __init__(self, cipher: str, key_send: bytes, key_recv: bytes,
-                 peer_fingerprint: str = ""):
+                 peer_fingerprint: str = "", safety_number: str = ""):
         self.cipher_name = cipher
         self._send = CipherSuite(cipher, key_send)
         self._recv = CipherSuite(cipher, key_recv)
         self._send_ctr = 0
         self._recv_ctr = 0
         self.peer_fingerprint = peer_fingerprint
+        self.safety_number = safety_number
 
     @staticmethod
     def _nonce(counter: int) -> bytes:

@@ -100,6 +100,13 @@
             </div>
           </div>
         </div>
+
+        <div class="facts lanbox" id="lanBox">
+          <div class="lan-top"><span class="h">On this network</span><span class="muted small" id="lanSelf"></span></div>
+          <div id="lanRequest" style="display:none;"></div>
+          <div class="lan-list" id="lanList"></div>
+          <p class="small" id="lanHint"></p>
+        </div>
       </div><div class="col-side">
         <div class="report" id="reachBanner" style="display:none;"></div>
         <div class="facts">
@@ -108,9 +115,10 @@
             <div class="lrow"><span class="k">Your fingerprint</span><span class="dots"></span><span class="v" id="infoFingerprint">—</span></div>
             <div class="lrow"><span class="k">Peer</span><span class="dots"></span><span class="v" id="infoPeer">—</span></div>
             <div class="lrow"><span class="k">Encryption</span><span class="dots"></span><span class="v" id="infoCipher">—</span></div>
+            <div class="lrow"><span class="k">Safety number</span><span class="dots"></span><span class="v" id="infoSafety">—</span></div>
           </div>
         </div>
-        <div class="facts"><div class="h">How a crossing works</div><p>The host gets a code. The other person pastes it under Join. Once you're both connected, either of you can send files from the Send tab. Everything is encrypted end to end.</p></div>
+        <div class="facts"><div class="h">How a crossing works</div><p>The host gets a code. The other person pastes it under Join. Once you're both connected, either of you can send files from the Send tab. Everything is encrypted end to end.</p><p>On the same Wi-Fi or network, you can skip the code: click the other computer under “On this network” and its person accepts.</p></div>
       </div></div>
     </section>
 
@@ -283,6 +291,10 @@
         <div class="set">
           <div><div class="nm">Open port automatically (UPnP)</div><div class="ds">Asks your router to open the port when hosting.</div></div>
           <div class="ctl"><label class="switch"><input type="checkbox" id="upnpToggle" aria-label="Open port automatically" /><span></span></label></div>
+        </div>
+        <div class="set">
+          <div><div class="nm">Show this computer on the local network</div><div class="ds">Others on the same Wi-Fi or network see its name and can ask to connect. You always accept or decline. Turn off on public Wi-Fi.</div></div>
+          <div class="ctl"><label class="switch"><input type="checkbox" id="lanVisibleToggle" aria-label="Show this computer on the local network" /><span></span></label></div>
         </div>
         <div class="set">
           <div class="nm">Port</div>

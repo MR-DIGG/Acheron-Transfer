@@ -31,7 +31,7 @@ End-to-end encrypted. No account, no cloud, no size limits.
 
 Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Acheron-Transfer/releases/latest) you'll also find `AcheronTransfer-Share.zip`, a ready-to-send copy with short instructions for the other person.
 
-> **First launch:** the app isn't code-signed yet, so Windows SmartScreen shows a warning once. Click **More info → Run anyway**. When the firewall asks, click **Allow**: hosting needs it.
+> **First launch:** the app isn't code-signed yet, so Windows SmartScreen shows a warning once. Click **More info → Run anyway**. When the firewall asks, click **Allow** (at least for Private networks): hosting and the local network list need it.
 
 ## How to use it
 
@@ -39,6 +39,7 @@ Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Ache
 2. **One person hosts:** *Connect → Host → Start Hosting*. A banner says whether the code will work. Green means you're good to go; if it's yellow or red it explains the fix, which is usually just to swap who hosts.
 3. The host **sends their connection code** to the other person over a channel you trust (it contains the encryption key).
 4. **The other person joins:** *Connect → Join*, paste the code, *Connect*.
+   **Same Wi-Fi or network?** Skip the code: under *Connect → On this network*, click the other computer's **Connect**. The other person clicks **Accept**, and both screens show the same safety number you can compare.
 5. Now **either of you** can send files from the *Send* tab. Incoming files appear under *Receive* and land in your Downloads folder (you can change this in *Settings*).
 
 <table>
@@ -64,7 +65,8 @@ Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Ache
 
 - The **connection code** holds the host's address and a one-time secret. Both sides must prove they know that secret before any data flows, which stops anyone from sitting in the middle.
 - Each session makes fresh keys, so past transfers stay unreadable even if a PC is compromised later (forward secrecy).
-- Each file is checked with a BLAKE2b-256 digest when it arrives.
+- Each file is checked with a BLAKE2b-256 digest when it arrives. A file that fails is sent again once; the sender only counts a file as delivered after the receiver confirms it.
+- **On a local network** the computers find each other with a small broadcast (UDP port 47602) and connect on TCP port 47601. There's no code then, so the link is encrypted but anyone on the network could try to sit in the middle: the other person must click Accept, and both screens show a safety number that wouldn't match if someone did. Turn off *Show this computer on the local network* on public Wi-Fi.
 - **Honest limits:** the host's network has to accept incoming connections (the app tries UPnP, or you can forward a port, or use a mesh VPN such as Tailscale). Some internet providers block this entirely (CGNAT); the app detects that and explains the workarounds.
 
 All options are described in [docs/settings.md](docs/settings.md).

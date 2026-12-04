@@ -113,6 +113,8 @@ class Api:
         self.config.update(patch)
         if "start_on_boot" in patch:
             _apply_start_on_boot(bool(patch["start_on_boot"]))
+        if "lan_visible" in patch:
+            self.engine.set_lan_visible(bool(patch["lan_visible"]))
         return {"ok": True}
 
     def start_hosting(self, *_):
@@ -193,6 +195,15 @@ class Api:
         self.config.update({"download_dir": path})
         return {"ok": True, "path": self.config["download_dir"]}
 
+    def lan_peers(self, *_):
+        return self.engine.lan_state()
+
+    def lan_connect(self, peer_id=""):
+        return self.engine.lan_connect(str(peer_id or ""))
+
+    def respond_lan(self, accept=False):
+        return self.engine.respond_lan(bool(accept))
+
     def respond_incoming(self, transfer_id=None, accept=False):
         return self.engine.respond_incoming(bool(accept))
 
@@ -269,7 +280,17 @@ def make_handler(api: Api, ui_dir: str):
             self.end_headers()
             self.wfile.write(body)
 
+        def _host_ok(self) -> bool:
+            """Only answer requests addressed to this computer by name. A web
+            page using DNS rebinding (its own domain pointed at 127.0.0.1)
+            sends its own domain here, so it is refused."""
+            port = self.server.server_address[1]
+            host = (self.headers.get("Host") or "").strip().lower()
+            return host in (f"127.0.0.1:{port}", f"localhost:{port}")
+
         def do_GET(self):
+            if not self._host_ok():
+                return self._send(403, b"forbidden", "text/plain")
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
                 return self._send(200, index_html.encode("utf-8"), "text/html; charset=utf-8")
@@ -291,6 +312,8 @@ def make_handler(api: Api, ui_dir: str):
             return self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if not self._host_ok():
+                return self._send(403, b"forbidden", "text/plain")
             if self.path.split("?", 1)[0] != "/api":
                 return self._send(404, b"not found", "text/plain")
             if self.headers.get("X-AL-Token") != SESSION_TOKEN:
@@ -360,6 +383,11 @@ def main():
     else:
         print("Could not bind a local port for the UI.")
         return
+
+    try:
+        api.engine.start_lan()
+    except Exception as exc:  # noqa: BLE001 - the app works without the local list
+        print(f"Local network list unavailable: {exc}")
 
     url = f"http://{HOST}:{port}/?t={SESSION_TOKEN[:6]}"
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

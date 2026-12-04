@@ -9,6 +9,7 @@ Everything here can be changed in the app's **Settings** tab. Settings are saved
 | `start_on_boot` | `false` | Start Acheron Transfer when Windows starts. |
 | `notifications` | `true` | Desktop notifications for incoming transfers. |
 | `upnp_enabled` | `true` | Ask the router to open the port automatically when hosting. |
+| `lan_visible` | `true` | Show this computer's name to others on the same local network, so they can ask to connect without a code (you always accept or decline). Turn off on public Wi-Fi. |
 | `manual_port` | `47600` | The TCP port to listen on (forward this one by hand if UPnP fails). |
 | `advertise_ip` | *(blank = automatic)* | Advanced: the address put in your code. Set a Tailscale IP (`100.x.x.x`) to host from behind CGNAT. |
 | `auto_accept_paired` | `false` | Skip the accept/decline question for known peers. |
