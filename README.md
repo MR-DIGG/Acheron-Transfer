@@ -13,7 +13,7 @@ End-to-end encrypted. No account, no cloud, no size limits.
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3d2b1f)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3d2b1f)](LICENSE)
 
-<img src="docs/images/ferryman.gif" width="660" alt="The ferryman carrying a file across the river while it transfers">
+<img src="docs/images/ferryman.gif" width="660" alt="The ferryman carrying files across the river one soul at a time while they transfer">
 
 </div>
 
@@ -23,7 +23,9 @@ End-to-end encrypted. No account, no cloud, no size limits.
 - **Private.** Every session is protected with modern encryption (X25519 key exchange, ChaCha20-Poly1305 or AES-256-GCM). Only the two of you can read what is sent.
 - **Checked.** Every file is fingerprinted on arrival, so a damaged or tampered file is caught instead of saved.
 - **No setup.** One small program, no installer, no account. Your router's port is opened automatically when it allows it.
-- **A ferryman, not a progress bar.** The transfer is shown as a pixel-art ferryman poling your files across the river. The river widens for bigger or slower transfers, so his place on it always tells the truth.
+- **A ferryman, not a progress bar.** Every file is a soul waiting on the shore. A pixel-art ferryman carries them across one at a time, and his place on the river is how far the current file has got. The whole batch shows as a bar underneath, with a tick between files.
+- **In your control.** Pause and resume both ends, turn back a single file, drag waiting files into a new order, or add more files mid-crossing. If the app closes or the link drops, you're offered to finish next time: delivered files are skipped and the half-sent one picks up where it stopped.
+- **Same network, no code.** Computers on the same Wi-Fi find each other. Click Connect, the other person clicks Accept, and you're linked.
 
 ## Download
 
@@ -40,7 +42,8 @@ Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Ache
 3. The host **sends their connection code** to the other person over a channel you trust (it contains the encryption key).
 4. **The other person joins:** *Connect → Join*, paste the code, *Connect*.
    **Same Wi-Fi or network?** Skip the code: under *Connect → On this network*, click the other computer's **Connect**. The other person clicks **Accept**, and both screens show the same safety number you can compare.
-5. Now **either of you** can send files from the *Send* tab. Incoming files appear under *Receive* and land in your Downloads folder (you can change this in *Settings*).
+5. Now **either of you** can send files from the *Send* tab. Each file joins the line as its own soul; pause, turn back or reorder them while they cross. Incoming files appear under *Receive* and land in your Downloads folder (you can change this in *Receive* or *Settings*).
+6. *History* keeps the Soul Ledger: every crossing this session and what happened to each file.
 
 <table>
   <tr>
@@ -49,7 +52,7 @@ Both people need the app. On the [Releases page](https://github.com/MR-DIGG/Ache
   </tr>
   <tr>
     <td align="center"><sub>Connect: one hosts, one joins</sub></td>
-    <td align="center"><sub>Send: the ferryman shows progress, speed and time left</sub></td>
+    <td align="center"><sub>Send: the ferryman carries each file across, with speed and time left</sub></td>
   </tr>
 </table>
 
@@ -89,7 +92,7 @@ pip install -e ".[test]"
 python -m pytest
 ```
 
-The tests cover the handshake and encryption, connection codes, a real transfer between two copies of the engine, the local web server and the sharing zip.
+The tests cover the handshake and encryption, connection codes, a real transfer between two copies of the engine, the crossing controls (pause, turn back, reorder, resume), link drops, the local network list, the local web server and the sharing zip.
 
 **Build the exe:** every push to `main` is tested, built into a single `AcheronTransfer.exe`, started once to check it works, and published on the Releases page automatically ([workflow](.github/workflows/build.yml)). To build on your own PC instead:
 
@@ -111,7 +114,7 @@ acheron/
 tests/             automated tests (pytest)
 scripts/           build.ps1 (local build), smoke_test.ps1 (start-up check)
 docs/              settings reference and images
-assets/            app icon
+assets/            app icon (compass rose)
 AcheronTransfer.spec   PyInstaller recipe for the exe
 ```
 
