@@ -426,7 +426,8 @@
     paint() {
       const P = this.phase, i = this.current(), live = this.live(), done = this.countDone();
       const totLive = live.reduce((a, f) => a + f.size, 0), moved = live.reduce((a, f) => a + f.done, 0);
-      const idxLive = i >= 0 ? live.indexOf(this.ff[i]) + 1 : live.length;
+      // delivered souls come first in the count, so the one in passage is "soul N of M" after them
+      const idxLive = i >= 0 ? live.filter((x) => x.status === "done").length + 1 : live.length;
       const f = i >= 0 ? this.files[i] : null, fd = i >= 0 ? this.ff[i] : null;
       const pctOf = () => fd ? Math.floor(fd.done / fd.size * 100) : 0;
       const turned = this.files.filter((x) => x.status === "turned").length;
